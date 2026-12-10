@@ -58,3 +58,9 @@ linked against OpenSSL < 3.5. To keep Pure-V builds portable and dependency-free
   tooling.
 - Upstream V stdlib `x.crypto.mldsa` (`BSD-3-Clause` Go origin) and `x.crypto.slhdsa` (`MIT`)
   are acknowledged in [`LICENSE`](../LICENSE) and [`README.md`](../README.md).
+
+## 6. Supporting Repository Directories
+
+- `assets/`: Official vector and PNG VPQC brand assets (`vpqc-logo.svg`, `vpqc-logo.png`).
+- `examples/` & `benchmarks/`: Self-contained Pure-V demonstrations and `-prod` benchmarks.
+- `tools/`, `bin/`, `.github/`: Isolation/doc audits, scoped test runner, and CI/Danger policies.

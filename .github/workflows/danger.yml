@@ -1,7 +1,7 @@
 name: Danger PR Policy
 
 on:
-  pull_request_target: # zizmor: ignore[dangerous-triggers]
+  pull_request_target:
     types: [opened, synchronize, reopened, edited]
 
 permissions:
@@ -26,18 +26,20 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: "22"
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: .github/danger/package-lock.json
+
+      - name: Install Danger from trusted lockfile
+        run: npm ci --ignore-scripts --prefix .github/danger
 
       - name: Run Danger unit tests
         run: node --test .github/danger/dangerfile.test.mjs
 
-      - name: Install Danger and run
-        if: github.event_name == 'pull_request_target'
+      - name: Run Danger
         env:
           DANGER_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          npm install --no-save --ignore-scripts --prefix .github/danger danger@14.1.0
-          npx --prefix .github/danger danger ci --dangerfile ./dangerfile.js
+        run: npx --prefix .github/danger danger ci --dangerfile ./dangerfile.js
 
       - name: Auto-close newly opened PRs without a linked issue
         if: always() && github.event.action == 'opened'

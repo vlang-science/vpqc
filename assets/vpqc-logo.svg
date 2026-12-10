@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="vpqc-title vpqc-desc">
+  <title id="vpqc-title">VPQC — V Post-Quantum Cryptography</title>
+  <desc id="vpqc-desc">Official V emblem protected by a geometric cryptographic shield, Z_q lattice mesh, and key-encapsulation crest in emerald, sapphire, and amber on a transparent background.</desc>
+  <defs>
+    <linearGradient id="vpqc-v-left" x1="15%" y1="5%" x2="75%" y2="95%">
+      <stop offset="0%" stop-color="#6998D4"/>
+      <stop offset="100%" stop-color="#4A79B8"/>
+    </linearGradient>
+    <linearGradient id="vpqc-v-right" x1="85%" y1="5%" x2="25%" y2="95%">
+      <stop offset="0%" stop-color="#516E94"/>
+      <stop offset="100%" stop-color="#3B5373"/>
+    </linearGradient>
+    <linearGradient id="vpqc-emerald" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="vpqc-sapphire" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="vpqc-amber" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FBBF24"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+    <linearGradient id="vpqc-shield-stroke" x1="10%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="52%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#FBBF24"/>
+    </linearGradient>
+    <linearGradient id="vpqc-band" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="50%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#FBBF24"/>
+    </linearGradient>
+
+    <!-- Knockout on V where front lattice key-bridge weaves across -->
+    <mask id="vpqc-v-knockout" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <rect width="512" height="512" fill="white"/>
+      <path d="M 130.0 290.0 L 256.0 348.0 L 382.0 290.0" fill="none" stroke="black" stroke-width="27" stroke-linecap="round" stroke-linejoin="round"/>
+    </mask>
+
+    <!-- Knockout on background Z_q lattice mesh behind V -->
+    <mask id="vpqc-back-knockout" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <rect width="512" height="512" fill="white"/>
+      <g transform="translate(124, 134) scale(0.53)" fill="black" stroke="black" stroke-width="20" stroke-linejoin="round">
+        <path d="M 318.422 453.543 L 463.705 49.541 C 466.168 42.689 462.285 37.693 455.037 38.392 L 340.786 49.398 C 333.539 50.097 325.71 56.246 323.316 63.121 L 188.843 449.216 C 186.447 456.091 190.414 461.673 197.695 461.673 L 308.901 461.673 C 312.541 461.673 316.497 458.893 317.729 455.466 L 318.422 453.543 Z"/>
+        <path d="M 44.963 38.392 L 159.214 49.398 C 166.461 50.097 174.298 56.243 176.704 63.115 L 314.022 455.448 C 315.224 458.885 313.245 461.673 309.604 461.673 L 197.695 461.673 C 190.414 461.673 182.502 456.111 180.038 449.259 L 36.295 49.541 C 33.832 42.689 37.715 37.693 44.963 38.392 Z"/>
+      </g>
+    </mask>
+  </defs>
+
+  <!-- 1. Subtle post-quantum lattice mesh inside the shield behind V -->
+  <g mask="url(#vpqc-back-knockout)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 130.0 218.0 L 256.0 160.0 L 382.0 218.0" stroke="url(#vpqc-band)" stroke-width="11" opacity="0.55"/>
+    <path d="M 130.0 218.0 L 130.0 290.0 M 382.0 218.0 L 382.0 290.0 M 256.0 160.0 L 256.0 348.0" stroke="#7B93B2" stroke-width="7.5" stroke-dasharray="9 9" opacity="0.46"/>
+    <path d="M 172.0 144.0 L 340.0 144.0 M 150.0 354.0 L 362.0 354.0" stroke="#7B93B2" stroke-width="6.5" stroke-dasharray="8 8" opacity="0.38"/>
+  </g>
+
+  <!-- 2. Outer Post-Quantum Cryptographic Shield -->
+  <path d="M 256.0 46.0 L 424.0 108.0 L 424.0 248.0 C 424.0 356.0 348.0 426.0 256.0 466.0 C 164.0 426.0 88.0 356.0 88.0 248.0 L 88.0 108.0 Z" fill="none" stroke="url(#vpqc-shield-stroke)" stroke-width="18" stroke-linejoin="round" stroke-linecap="round"/>
+
+  <!-- 3. Official V emblem -->
+  <g mask="url(#vpqc-v-knockout)">
+    <g transform="translate(124, 134) scale(0.53)">
+      <path d="M 318.422 453.543 L 463.705 49.541 C 466.168 42.689 462.285 37.693 455.037 38.392 L 340.786 49.398 C 333.539 50.097 325.71 56.246 323.316 63.121 L 188.843 449.216 C 186.447 456.091 190.414 461.673 197.695 461.673 L 308.901 461.673 C 312.541 461.673 316.497 458.893 317.729 455.466 L 318.422 453.543 Z" fill="url(#vpqc-v-right)"/>
+      <path d="M 244.0 278.0 L 258.5 268.0 L 323.5 453.0 L 309.0 461.673 L 300.0 456.0 Z" fill="#1E2D40" opacity="0.28"/>
+      <path d="M 44.963 38.392 L 159.214 49.398 C 166.461 50.097 174.298 56.243 176.704 63.115 L 314.022 455.448 C 315.224 458.885 313.245 461.673 309.604 461.673 L 197.695 461.673 C 190.414 461.673 182.502 456.111 180.038 449.259 L 36.295 49.541 C 33.832 42.689 37.715 37.693 44.963 38.392 Z" fill="url(#vpqc-v-left)"/>
+    </g>
+  </g>
+
+  <!-- 4. Front cryptographic lattice key-bridge weaving across V -->
+  <path d="M 130.0 290.0 L 256.0 348.0 L 382.0 290.0" fill="none" stroke="url(#vpqc-band)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- 5. Crisp lattice & shield vertex nodes -->
+  <g>
+    <circle cx="256" cy="46" r="19" fill="url(#vpqc-emerald)"/>
+    <circle cx="256" cy="46" r="7" fill="#FFFFFF" opacity="0.92"/>
+    <circle cx="424" cy="108" r="18" fill="url(#vpqc-sapphire)"/>
+    <circle cx="424" cy="108" r="6.8" fill="#FFFFFF" opacity="0.92"/>
+    <circle cx="88" cy="108" r="18" fill="url(#vpqc-emerald)"/>
+    <circle cx="88" cy="108" r="6.8" fill="#FFFFFF" opacity="0.92"/>
+    <circle cx="256" cy="466" r="19" fill="url(#vpqc-amber)"/>
+    <circle cx="256" cy="466" r="7" fill="#FFFFFF" opacity="0.92"/>
+    <circle cx="130" cy="290" r="11.5" fill="url(#vpqc-emerald)"/>
+    <circle cx="130" cy="290" r="4.2" fill="#FFFFFF" opacity="0.92"/>
+    <circle cx="382" cy="290" r="11.5" fill="url(#vpqc-amber)"/>
+    <circle cx="382" cy="290" r="4.2" fill="#FFFFFF" opacity="0.92"/>
+    <circle cx="256" cy="348" r="11.5" fill="url(#vpqc-sapphire)"/>
+    <circle cx="256" cy="348" r="4.2" fill="#FFFFFF" opacity="0.92"/>
+  </g>
+</svg>

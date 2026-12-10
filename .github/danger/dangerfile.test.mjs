@@ -88,7 +88,12 @@ test('warns on new top-level directories or new submodule v.mod files', () => {
 
 test('does not warn on existing top-level directories', () => {
 	const detected = detectNewTopLevelDirs(
-		['mlkem/new_helper.v', 'hybrid/new_test.v', '.github/workflows/ci.yml'],
+		[
+			'assets/vpqc-logo.svg',
+			'mlkem/new_helper.v',
+			'hybrid/new_test.v',
+			'.github/workflows/ci.yml',
+		],
 		VPQC_DANGER_CONFIG.knownTopLevelDirs
 	);
 	assert.deepEqual(detected.newTopLevelDirs, []);
@@ -97,7 +102,7 @@ test('does not warn on existing top-level directories', () => {
 	const res = runEval(
 		{},
 		{
-			created_files: ['mlkem/new_helper.v', 'mlkem/new_helper_test.v'],
+			created_files: ['assets/vpqc-logo.svg', 'mlkem/new_helper.v', 'mlkem/new_helper_test.v'],
 			modified_files: [],
 		}
 	);

@@ -24,6 +24,7 @@ cryptographic boundary** of the Vlang Science ecosystem (`ADR-001`, `ADR-004`).
 
 | Path | Responsibility | Notes |
 |---|---|---|
+| `assets/` | Brand vector logo and raster exports (`vpqc-logo.{svg,png}`) | Referenced by `README.md` |
 | `subtle/` | Volatile zeroization (`wipe.h`, `wipe.v`) + `crypto.subtle` wrappers | Prevents dead-store elimination |
 | `mlkem/` | Pure-V FIPS 203 (`ML-KEM-512`, `768`, `1024`) | Constant-time implicit rejection + `ek` modulus check |
 | `mldsa/` | Pure-V FIPS 204 wrapper over `x.crypto.mldsa` (`ML-DSA-44`, `65`, `87`) | Enforces `context.len <= 255`, length checks, `zeroize` |

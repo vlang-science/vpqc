@@ -1,0 +1,9 @@
+---
+blank_issues_enabled: false
+contact_links:
+  - name: 🔒 Report a Security Vulnerability (Private)
+    url: https://github.com/vlang-science/vpqc/security/advisories/new
+    about: Privately report cryptographic, side-channel, or memory-safety vulnerabilities
+  - name: 💬 General Question
+    url: https://github.com/vlang-science/vpqc/discussions/categories/q-a
+    about: Please ask and answer questions as a discussion thread

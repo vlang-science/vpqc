@@ -1,6 +1,33 @@
-# VPQC — V Post-Quantum Cryptography
+<div align="center">
+  <p>
+    <img
+      width="188"
+      height="188"
+      src="assets/vpqc-logo.svg"
+      alt="VPQC post-quantum cryptography logo"
+    >
+  </p>
+  <h1>VPQC — V Post-Quantum Cryptography</h1>
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[Vlang Science](https://github.com/vlang-science) |
+[vlang.io](https://vlang.io) |
+[Portal](https://vlang-science.github.io/vpqc/) |
+[Architecture](docs/ARCHITECTURE.md) |
+[Examples](examples/) |
+[Benchmarks](benchmarks/) |
+[Project #5](https://github.com/orgs/vlang-science/projects/5) |
+[Security](SECURITY.md) |
+[Contributing](CONTRIBUTING.md)
+
+[![CI][cibadge]][ciurl]
+[![V Lint][vlintbadge]][vlinturl]
+[![VPQC Portal][docsbadge]][docsurl]
+[![Project #5][projectbadge]][projecturl]
+[![License: MIT][licensebadge]][licenseurl]
+![Pure-V PQC][purevpqcbadge]
+![Zero Dependencies][zerodepsbadge]
+
+</div>
 
 `vpqc` (`v0.2.0`) is the Pure-V Post-Quantum Cryptography module for the **Vlang Science**
 ecosystem (`vlang-science/vpqc`). It delivers standardized NIST PQC primitives, hybrid KEM and
@@ -50,6 +77,8 @@ v -no-parallel -cc gcc -d vpqc_slhdsa_openssl test ./vpqc/slhdsa
 
 ## Documentation & Governance
 
+- [VPQC Documentation Portal](https://vlang-science.github.io/vpqc/)
+- [Vlang Science Project #5 — VPQC Post-Quantum Cryptography](https://github.com/orgs/vlang-science/projects/5)
 - [Architecture & Module Boundaries](docs/ARCHITECTURE.md)
 - [Examples](examples/README.md) & [Benchmarks](benchmarks/README.md)
 - [ADRs](docs/adr/README.md)
@@ -71,3 +100,16 @@ and respectfully acknowledges prior V and open-source cryptography work:
   `x.crypto.curve25519` (`MIT`).
 - Public NIST post-quantum specifications (**FIPS 203**, **FIPS 204**, **FIPS 205**, **NIST IR
   8547**, **NIST SP 800-227**) and IETF `draft-ietf-tls-ecdhe-mlkem`.
+
+[cibadge]: https://github.com/vlang-science/vpqc/actions/workflows/ci.yml/badge.svg
+[ciurl]: https://github.com/vlang-science/vpqc/actions/workflows/ci.yml
+[vlintbadge]: https://github.com/vlang-science/vpqc/actions/workflows/v-lint.yml/badge.svg
+[vlinturl]: https://github.com/vlang-science/vpqc/actions/workflows/v-lint.yml
+[docsbadge]: https://img.shields.io/badge/Docs-VPQC%20Portal-0F766E.svg
+[docsurl]: https://vlang-science.github.io/vpqc/
+[projectbadge]: https://img.shields.io/badge/Roadmap-Project%20%235-7C3AED.svg
+[projecturl]: https://github.com/orgs/vlang-science/projects/5
+[licensebadge]: https://img.shields.io/badge/License-MIT-blue.svg
+[licenseurl]: LICENSE
+[purevpqcbadge]: https://img.shields.io/badge/Pure--V-FIPS%20203%20%7C%20204%20%7C%20205-14B8A6.svg
+[zerodepsbadge]: https://img.shields.io/badge/dependencies-%5B%5D-0F172A.svg

@@ -11,12 +11,14 @@ Users should upgrade immediately when a cryptographic or side-channel advisory i
 or memory-safety bugs in public GitHub issues, discussions, or pull requests.**
 
 1. Submit a private report via **GitHub Private Vulnerability Reporting** on the
+   [VPQC Security page](https://github.com/vlang-science/vpqc/security) or directly via the
    [VPQC Security Advisories page](https://github.com/vlang-science/vpqc/security/advisories/new).
 2. If private reporting is unavailable, contact the repository maintainer (`@ulises-jeremias`)
    privately before sharing technical details publicly.
 3. Include:
    - Affected `vpqc` version / commit SHA and V compiler version,
-   - Affected package (`subtle`, `mlkem`, `mldsa`, `slhdsa`, `hybrid`, `migration`),
+   - Affected package (`subtle`, `mlkem`, `mldsa`, `slhdsa`, `hybrid`, `envelope`, `codec`,
+     `migration`),
    - Minimal reproduction or proof-of-concept and potential security impact,
    - Any known workarounds or mitigations (never include live production keys).
 

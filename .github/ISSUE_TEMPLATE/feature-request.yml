@@ -1,0 +1,51 @@
+---
+name: "🚀 Feature Request"
+description: Suggest an enhancement or standard support for VPQC
+title: "(short issue description)"
+labels: [feature-request]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the feature
+      description: A clear and concise description of the feature or standard you are proposing.
+    validations:
+      required: true
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Use Case
+      description: Why do you need this feature?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      description: |
+        Suggest how to fit this into `vpqc`'s zero-dependency (`ADR-004`) Pure-V architecture.
+    validations:
+      required: false
+  - type: checkboxes
+    id: ack
+    attributes:
+      label: Acknowledgements
+      options:
+        - label: I may be able to implement this feature request
+          required: false
+        - label: This feature preserves ADR-004 cryptographic isolation (`dependencies: []`)
+          required: false
+  - type: input
+    id: version
+    attributes:
+      label: VPQC version used
+      description: SemVer tag or git commit SHA of `vpqc`.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment details (OS, V version)
+      description: You can use `v doctor` to fill up this section.
+    validations:
+      required: true
