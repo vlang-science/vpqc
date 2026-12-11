@@ -29,32 +29,43 @@
 
 </div>
 
-`vpqc` (`v0.2.0`) is the Pure-V Post-Quantum Cryptography module for the **Vlang Science**
-ecosystem (`vlang-science/vpqc`). It delivers standardized NIST PQC primitives, hybrid KEM and
-composite signatures, authenticated KEM-DEM envelopes, bounded PEM/OID codecs, runnable
-examples, reproducible benchmarks, and NIST IR 8547 / SP 800-227 migration auditing with **strict
-cryptographic isolation** (`dependencies: []` — zero `vsl`, `vtl`, or `vql` imports).
+`vpqc` (`v0.3.0`) is the Pure-V Post-Quantum Cryptography module for the **Vlang Science**
+ecosystem (`vlang-science/vpqc`). It delivers standardized NIST PQC primitives (**FIPS 203**,
+**FIPS 204**, full **12/12 FIPS 205**), **RFC 9180 PQ-Hybrid HPKE**, hybrid KEM and composite
+signatures, authenticated KEM-DEM envelopes, bounded PEM/OID codecs, runnable examples,
+reproducible benchmarks, and NIST IR 8547 / SP 800-227 source + X.509/PEM/CSR migration auditing
+with **strict cryptographic isolation** (`dependencies: []`, `libcrypto_count=0`).
 
 ## Packages
 
 | Package | Standard | Implementation | Default Pure-V |
 |---|---|---|---|
-| `vpqc.subtle` | Constant-time & zeroization | Wraps `crypto.subtle` + volatile C memory-barrier `zeroize` | Yes |
-| `vpqc.mlkem` | **FIPS 203** (`ML-KEM-512`, `768`, `1024`) | Pure V NTT over $\mathbb{Z}_{3329}[X]/(X^{256}+1)$, implicit rejection, `ek` modulus checks | Yes |
-| `vpqc.mldsa` | **FIPS 204** (`ML-DSA-44`, `65`, `87`) | Pure V audited wrapper over `x.crypto.mldsa` (context <= 255 B, zeroize) | Yes |
-| `vpqc.slhdsa` | **FIPS 205** (`SLH-DSA-SHAKE-128f/128s` + 10 OpenSSL variants) | Pure-V `SHAKE-128f/128s` + optional OpenSSL 3.5+ FFI (`-d vpqc_slhdsa_openssl`) | Yes (`SHAKE-128f/128s`), zero `-lcrypto` |
+| `vpqc.subtle` | Constant-time & zeroization | `crypto.subtle`, volatile `wipe_bytes`, `dudect` Welch t-test | Yes |
+| `vpqc.mlkem` | **FIPS 203** (`ML-KEM-512/768/1024`) | Zero-alloc stack SHAKE/NTT, CT Barrett reduction, KATs | Yes |
+| `vpqc.mldsa` | **FIPS 204** (`ML-DSA-44/65/87`) | Pure V wrapper over `x.crypto.mldsa` with in-place zeroize | Yes |
+| `vpqc.slhdsa` | **FIPS 205** (all **12/12** sets) | Pure-V `SHAKE-*` & `SHA2-*` + TreeHash (optional OpenSSL FFI) | Yes (12/12), zero `-lcrypto` |
+| `vpqc.hpke` | **RFC 9180** PQ-Hybrid HPKE | `X25519MLKEM768`/`ML-KEM-768` + `HKDF-SHA256` + AEAD | Yes |
 | `vpqc.hybrid` | `X25519MLKEM768` & `Ed25519+ML-DSA-65` | `x.crypto.curve25519` + `vpqc.mlkem` + `crypto.ed25519` + `vpqc.mldsa` | Yes |
-| `vpqc.envelope` | Authenticated PQC KEM-DEM | `ML-KEM-768`/`X25519MLKEM768` + `HKDF-SHA256` + `AES-256-CTR` + `HMAC-SHA256` + `ML-DSA-65` | Yes |
-| `vpqc.codec` | Bounded PEM armor & NIST OIDs | NIST PQC CSOR OIDs + strict size-capped PEM encode/decode | Yes |
-| `vpqc.migration` | **NIST IR 8547 / SP 800-227** | Bounded recursive source/`v.mod` scanner + V remediation snippets + JSON/MD reports | Yes |
+| `vpqc.envelope` | Authenticated PQC KEM-DEM | `ML-KEM-768`/`X25519MLKEM768` + `HKDF-SHA256` + `AES-256-CTR` + `HMAC` | Yes |
+| `vpqc.codec` | Bounded PEM armor & NIST OIDs | All 12 FIPS 205 + FIPS 203/204 OIDs + size-capped PEM | Yes |
+| `vpqc.migration` | **NIST IR 8547 / SP 800-227** | Source/`v.mod` + bounded X.509/PEM/CSR/DER OID scanner | Yes |
+
+## Benchmarks (`v0.3.0`, single-core Ryzen 9 5900X, Pure-V vs OpenSSL `4.1.1`)
+
+- **`ML-KEM-512`:** `65.6 us/op` (**1.71x** vs `v0.2.0`; beats OpenSSL `4.1.1` `69.5 us/op`).
+- **`ML-KEM-768`:** `102.5 us/op` (**1.82x** vs `v0.2.0`; decaps `37.3` vs OpenSSL `37.8 us`).
+- **`ML-KEM-1024`:** `154.4 us/op` (**1.93x** vs `v0.2.0`; keygen `49.4` vs OpenSSL `49.8 us`).
+- **`ML-DSA` Verify:** beats OpenSSL `4.1.1` across all 3 sizes (`ML-DSA-65`: `41.6` vs `51.2 us`,
+  `ML-DSA-87`: `62.2` vs `89.1 us`).
+- Full isolated per-op methodology & raw tables: [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
 
 ## Strict Isolation Contract
 
 - `v.mod` declares `dependencies: []`.
 - `vpqc` **never** imports `vsl`, `vtl`, or `vql`.
 - `x.crypto.slhdsa` is imported **only** in `slhdsa/slhdsa_d_vpqc_slhdsa_openssl.v`. Default
-  builds do not link `-lcrypto` while still providing Pure-V `SLH-DSA-SHAKE-128f` and
-  `SLH-DSA-SHAKE-128s`.
+  builds do not link `-lcrypto` (`libcrypto_count=0`) while providing all 12 Pure-V FIPS 205
+  `SLH-DSA` parameter sets.
 - Production `keygen`, `encaps`, `sign`, and `seal` draw randomness exclusively from
   `crypto.rand.bytes`. Deterministic `*_derand` / `from_seed` APIs are explicitly documented for
   NIST KATs and reproducible tests only.
