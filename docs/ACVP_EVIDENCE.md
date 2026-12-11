@@ -49,8 +49,8 @@ structs, and a small provenance header (`source`, `pinned_commit`, `vs_id`,
 Corpus checksums (reproduce with the extractor; they are also printed by it):
 
 ```text
-acvp_ml_kem_768_keygen.json     sha256=e49f41095056626129672e17f9b84536faac793e4e4efe028ec3f8ab6acbd44d
-acvp_ml_kem_768_encapdecap.json sha256=8747f34b42d4f4c2b0f64e392e21c3b766a932a6954b95ba7fd910faeacd28cb
+e49f41095056626129672e17f9b84536faac793e4e4efe028ec3f8ab6acbd44d  acvp_ml_kem_768_keygen.json
+8747f34b42d4f4c2b0f64e392e21c3b766a932a6954b95ba7fd910faeacd28cb  acvp_ml_kem_768_encapdecap.json
 ```
 
 Regeneration (downloads the pinned upstream files):
