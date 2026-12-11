@@ -126,10 +126,54 @@ jobs:
           fi
           rm -f /tmp/vpqc_slhdsa_test
 
+  ctgrind:
+    name: Constant-Time Taint Check
+    needs: [changes]
+    if: needs.changes.outputs.run_code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout VPQC
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          path: vpqc
+
+      - name: Setup V
+        uses: vlang/setup-v@39e85ebb450a46c4411a8c23f3fd241e354bdc62
+        with:
+          version: 60dc7622e6bc12996707172281b0e2dc8ee8445a
+
+      - name: Install Valgrind
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y valgrind
+
+      - name: Move VPQC source code to V Modules
+        run: |
+          mkdir -p ~/.vmodules
+          mv ./vpqc ~/.vmodules/vpqc
+
+      - name: Build ctgrind probe
+        run: |
+          cd ~/.vmodules/vpqc
+          v -gc none -no-parallel -cc gcc -d ctgrind -o /tmp/ctgrind_probe examples/ctgrind_taint_check/
+
+      - name: Constant-time path must pass under Valgrind
+        run: valgrind --error-exitcode=1 --quiet --leak-check=no /tmp/ctgrind_probe
+
+      - name: Negative control must be detected
+        run: |
+          if valgrind --error-exitcode=1 --quiet --leak-check=no /tmp/ctgrind_probe negative-control > /tmp/ctgrind_negative.log 2>&1; then
+            echo "ERROR: the secret-dependent branch was not detected"
+            exit 1
+          fi
+          grep -q "depends on uninitialised value" /tmp/ctgrind_negative.log
+
   ci-gate:
     name: CI Gate
     if: always()
-    needs: [changes, isolation, run-tests-on-linux]
+    needs: [changes, isolation, run-tests-on-linux, ctgrind]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -138,12 +182,13 @@ jobs:
           CHANGES_RES: ${{ needs.changes.result }}
           ISO_RES: ${{ needs.isolation.result }}
           TESTS_RES: ${{ needs.run-tests-on-linux.result }}
+          CTGRIND_RES: ${{ needs.ctgrind.result }}
         run: |
           if [ "$CHANGES_RES" != "success" ]; then
             echo "changes job did not succeed: $CHANGES_RES"
             exit 1
           fi
-          for r in "$ISO_RES" "$TESTS_RES"; do
+          for r in "$ISO_RES" "$TESTS_RES" "$CTGRIND_RES"; do
             case "$r" in
               success|skipped) ;;
               *) echo "Upstream job failed or was cancelled: $r"; exit 1 ;;
