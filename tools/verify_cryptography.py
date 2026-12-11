@@ -51,6 +51,7 @@ def verify_hybrid_and_aead_vectors(root: Path) -> None:
         "76c42f8055da3ce1455a9f6720d4e481c3c6b27f5588d5e6d50c3b69570b2dc8"
     )
     ss_sha3 = hashlib.sha3_256(ss_kem + ss_x).digest()
+    ss_xwing = hashlib.sha3_256(ss_kem + ss_x + pk_b + pk_a + bytes.fromhex("5c2e2f2f5e5c")).digest()
     ss_hkdf = HKDF(
         algorithm=hashes.SHA256(),
         length=32,
@@ -61,6 +62,7 @@ def verify_hybrid_and_aead_vectors(root: Path) -> None:
     for label, expected in [
         ("pk_a", pk_a.hex()),
         ("pk_b", pk_b.hex()),
+        ("ss_xwing", ss_xwing.hex()),
         ("ss_sha3", ss_sha3.hex()),
         ("ss_hkdf", ss_hkdf.hex()),
     ]:
@@ -75,7 +77,15 @@ def verify_hybrid_and_aead_vectors(root: Path) -> None:
         ct = aead.encrypt(nonce, b"vpqc-hpke-selftest", b"aad")
         assert aead.decrypt(nonce, ct, b"aad") == b"vpqc-hpke-selftest"
 
-    print("Python cryptography differential check passed for X25519 + SHA3-256 + HKDF-SHA256 + AEAD.")
+    # Cross-check RFC 9180 Appendix A.1.1 DHKEM(X25519, HKDF-SHA256) ciphertext in hpke/hpke_test.v.
+    hpke_test_src = (root / "hpke" / "hpke_test.v").read_text(encoding="utf-8")
+    rfc9180_a11_ct = (
+        "f938558b5d72f1a23810b4be2ab4f84331acc02fc97babc53a52ae8218a355a9"
+        "6d8770ac83d07bea87e13c512a"
+    )
+    assert rfc9180_a11_ct in hpke_test_src, "RFC 9180 Appendix A.1.1 vector missing in hpke/hpke_test.v"
+
+    print("Python cryptography differential check passed for X25519 + X-Wing + SHA3-256 + HKDF-SHA256 + RFC 9180 + AEAD.")
 
 
 def _setup_libcrypto() -> tuple[ctypes.CDLL, int] | None:

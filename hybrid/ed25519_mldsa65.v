@@ -14,7 +14,8 @@ pub const ed25519_private_key_size = ed25519.private_key_size
 // ed25519_signature_size is the Ed25519 signature length in bytes (64).
 pub const ed25519_signature_size = ed25519.signature_size
 
-// ed25519_mldsa65_domain_tag domain-separates the Ed25519 component of composite signatures.
+// ed25519_mldsa65_domain_tag domain-separates the Ed25519 component of this custom
+// `vpqc` composite signature format (NOT IETF LAMPS draft-ietf-lamps-pq-composite-sigs).
 pub const ed25519_mldsa65_domain_tag = 'vpqc-ed25519-mldsa65-v1'
 
 // hybrid_sig_public_key_size returns the composite `pk_mldsa65 || pk_ed25519` byte length.
@@ -28,14 +29,18 @@ pub fn hybrid_sig_signature_size() int {
 }
 
 // HybridSigOpts configures composite Ed25519 + ML-DSA-65 signing and verification.
+// EXPERIMENTAL / CUSTOM CONSTRUCTION: uses `'vpqc-ed25519-mldsa65-v1'` (NOT IETF LAMPS
+// draft-ietf-lamps-pq-composite-sigs compliant) and requires `allow_experimental_unaudited: true`.
 @[params]
 pub struct HybridSigOpts {
 pub:
-	context       string
-	deterministic bool
+	context                      string
+	deterministic                bool
+	allow_experimental_unaudited bool
 }
 
 // HybridSigPublicKey holds a composite `ML-DSA-65 || Ed25519` verification key.
+// EXPERIMENTAL / CUSTOM CONSTRUCTION: NOT IETF LAMPS composite-sigs wire format.
 pub struct HybridSigPublicKey {
 	mldsa_pk   mldsa.PublicKey
 	ed25519_pk []u8
@@ -43,11 +48,19 @@ pub struct HybridSigPublicKey {
 }
 
 // HybridSigPrivateKey holds a composite `ML-DSA-65 + Ed25519` signing keypair.
+// EXPERIMENTAL / CUSTOM CONSTRUCTION: NOT IETF LAMPS composite-sigs wire format.
 pub struct HybridSigPrivateKey {
 mut:
 	mldsa_sk   mldsa.PrivateKey
 	ed25519_sk []u8
 	zeroized   bool
+}
+
+fn require_experimental_sig(allowed bool, op string) ! {
+	if !allowed {
+		return error('hybrid: `${op}` uses custom experimental `' + ed25519_mldsa65_domain_tag +
+			'` composite signatures (not IETF LAMPS standardized); pass `allow_experimental_unaudited: true` to opt in explicitly')
+	}
 }
 
 fn build_ed25519_transcript(msg []u8, context string) []u8 {
@@ -63,7 +76,9 @@ fn build_ed25519_transcript(msg []u8, context string) []u8 {
 
 // generate_sig_keypair generates a fresh composite Ed25519 + ML-DSA-65 signing keypair
 // using `crypto.rand.bytes`.
-pub fn generate_sig_keypair() !HybridSigPrivateKey {
+// EXPERIMENTAL / CUSTOM CONSTRUCTION: requires `allow_experimental_unaudited: true`.
+pub fn generate_sig_keypair(opts HybridOpts) !HybridSigPrivateKey {
+	require_experimental_sig(opts.allow_experimental_unaudited, 'generate_sig_keypair')!
 	mldsa_sk := mldsa.generate(.ml_dsa_65)!
 	mut ed_seed := rand.bytes(ed25519.seed_size)!
 	defer {
@@ -78,8 +93,9 @@ pub fn generate_sig_keypair() !HybridSigPrivateKey {
 
 // sig_keypair_from_seeds deterministically derives a composite Ed25519 + ML-DSA-65 keypair
 // from two 32-byte seeds.
-// WARNING: Intended ONLY for KATs and reproducible tests; production callers MUST use `generate_sig_keypair`.
-pub fn sig_keypair_from_seeds(mldsa_seed []u8, ed25519_seed []u8) !HybridSigPrivateKey {
+// WARNING: Intended ONLY for KATs and reproducible tests; requires `allow_experimental_unaudited: true`.
+pub fn sig_keypair_from_seeds(mldsa_seed []u8, ed25519_seed []u8, opts HybridOpts) !HybridSigPrivateKey {
+	require_experimental_sig(opts.allow_experimental_unaudited, 'sig_keypair_from_seeds')!
 	if ed25519_seed.len != ed25519.seed_size {
 		return error('hybrid: invalid Ed25519 seed length ${ed25519_seed.len}, expected ${ed25519.seed_size}')
 	}
@@ -92,7 +108,9 @@ pub fn sig_keypair_from_seeds(mldsa_seed []u8, ed25519_seed []u8) !HybridSigPriv
 }
 
 // hybrid_sig_public_key_from_bytes decodes and validates a composite `pk_mldsa65 || pk_ed25519` key.
-pub fn hybrid_sig_public_key_from_bytes(raw []u8) !HybridSigPublicKey {
+// EXPERIMENTAL / CUSTOM CONSTRUCTION: requires `allow_experimental_unaudited: true`.
+pub fn hybrid_sig_public_key_from_bytes(raw []u8, opts HybridOpts) !HybridSigPublicKey {
+	require_experimental_sig(opts.allow_experimental_unaudited, 'hybrid_sig_public_key_from_bytes')!
 	expected := hybrid_sig_public_key_size()
 	if raw.len != expected {
 		return error('hybrid: invalid composite public key length ${raw.len}, expected ${expected}')
@@ -128,7 +146,9 @@ pub fn (sk &HybridSigPrivateKey) public_key() !HybridSigPublicKey {
 }
 
 // sign signs `msg` with both ML-DSA-65 and Ed25519, returning `sig_mldsa65 || sig_ed25519`.
+// EXPERIMENTAL / CUSTOM CONSTRUCTION: requires `allow_experimental_unaudited: true`.
 pub fn (sk &HybridSigPrivateKey) sign(msg []u8, opts HybridSigOpts) ![]u8 {
+	require_experimental_sig(opts.allow_experimental_unaudited, 'HybridSigPrivateKey.sign')!
 	if sk.zeroized {
 		return error('hybrid: composite signing key has been zeroized')
 	}
@@ -173,7 +193,9 @@ pub fn (pk &HybridSigPublicKey) equal(other &HybridSigPublicKey) bool {
 
 // verify checks BOTH the ML-DSA-65 and Ed25519 signatures over `msg` and `opts`.
 // Returns false if either signature component is invalid or malformed.
+// EXPERIMENTAL / CUSTOM CONSTRUCTION: requires `allow_experimental_unaudited: true`.
 pub fn (pk &HybridSigPublicKey) verify(msg []u8, sig []u8, opts HybridSigOpts) !bool {
+	require_experimental_sig(opts.allow_experimental_unaudited, 'HybridSigPublicKey.verify')!
 	mldsa.validate_context(opts.context)!
 	if sig.len != hybrid_sig_signature_size() {
 		return false

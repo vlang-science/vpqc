@@ -160,9 +160,9 @@ fn bench_slhdsa_per_op(kind slhdsa.Kind, warmup int, iters int, mut out []BenchR
 
 fn bench_hybrid_per_op(warmup int, iters int, mut out []BenchResult) ! {
 	for _ in 0 .. warmup {
-		ek, mut dk := hybrid.keygen()!
-		ct, mut ss1 := hybrid.encaps(&ek)!
-		mut ss2 := hybrid.decaps(&dk, ct)!
+		ek, mut dk := hybrid.keygen(allow_experimental_unaudited: true)!
+		ct, mut ss1 := hybrid.encaps(&ek, allow_experimental_unaudited: true)!
+		mut ss2 := hybrid.decaps(&dk, ct, allow_experimental_unaudited: true)!
 		assert ss1 == ss2
 		subtle.zeroize(mut ss1)
 		subtle.zeroize(mut ss2)
@@ -174,11 +174,11 @@ fn bench_hybrid_per_op(warmup int, iters int, mut out []BenchResult) ! {
 	mut dec_ns := []i64{len: iters}
 	for i in 0 .. iters {
 		t0 := time.sys_mono_now()
-		ek, mut dk := hybrid.keygen()!
+		ek, mut dk := hybrid.keygen(allow_experimental_unaudited: true)!
 		t1 := time.sys_mono_now()
-		ct, mut ss1 := hybrid.encaps(&ek)!
+		ct, mut ss1 := hybrid.encaps(&ek, allow_experimental_unaudited: true)!
 		t2 := time.sys_mono_now()
-		mut ss2 := hybrid.decaps(&dk, ct)!
+		mut ss2 := hybrid.decaps(&dk, ct, allow_experimental_unaudited: true)!
 		t3 := time.sys_mono_now()
 		if ss1 != ss2 {
 			return error('hybrid benchmark verification mismatch')
@@ -190,21 +190,23 @@ fn bench_hybrid_per_op(warmup int, iters int, mut out []BenchResult) ! {
 		subtle.zeroize(mut ss2)
 		dk.zeroize()
 	}
-	out << summarize_samples('X25519MLKEM768 keygen', kg_ns)
-	out << summarize_samples('X25519MLKEM768 encaps', enc_ns)
-	out << summarize_samples('X25519MLKEM768 decaps', dec_ns)
+	out << summarize_samples('X25519MLKEM768 (experimental X-Wing) keygen', kg_ns)
+	out << summarize_samples('X25519MLKEM768 (experimental X-Wing) encaps', enc_ns)
+	out << summarize_samples('X25519MLKEM768 (experimental X-Wing) decaps', dec_ns)
 }
 
 fn bench_hpke_per_op(kem hpke.KemId, aead hpke.AeadId, label string, warmup int, iters int, mut out []BenchResult) ! {
 	payload := []u8{len: 1024, init: 0x42}
 	aad := 'bench-aad'.bytes()
 	info := 'vpqc-hpke-bench'.bytes()
+	opt_in := !kem.is_standardized_rfc9180()
 	suite := hpke.CipherSuite{
-		kem:  kem
-		kdf:  .hkdf_sha256
-		aead: aead
+		kem:                          kem
+		kdf:                          .hkdf_sha256
+		aead:                         aead
+		allow_experimental_unaudited: opt_in
 	}
-	pk, mut sk := hpke.generate_keypair(kem)!
+	pk, mut sk := hpke.generate_keypair(kem, allow_experimental_unaudited: opt_in)!
 	defer {
 		sk.zeroize()
 	}
@@ -237,15 +239,15 @@ fn bench_hpke_per_op(kem hpke.KemId, aead hpke.AeadId, label string, warmup int,
 fn bench_envelope_per_op(warmup int, iters int, mut out []BenchResult) ! {
 	payload := []u8{len: 1024, init: 0x42}
 	aad := 'bench-aad'.bytes()
-	ek, dk := hybrid.keygen()!
-	r_pub := envelope.RecipientPublicKey.for_hybrid(ek)
-	mut r_sec := envelope.RecipientSecretKey.for_hybrid(dk)
+	ek, dk := hybrid.keygen(allow_experimental_unaudited: true)!
+	r_pub := envelope.RecipientPublicKey.for_hybrid(ek, allow_experimental_unaudited: true)!
+	mut r_sec := envelope.RecipientSecretKey.for_hybrid(dk, allow_experimental_unaudited: true)!
 	defer {
 		r_sec.zeroize()
 	}
 	for _ in 0 .. warmup {
-		env := envelope.seal(&r_pub, payload, aad: aad)!
-		mut pt := envelope.open(&r_sec, &env, aad: aad)!
+		env := envelope.seal(&r_pub, payload, aad: aad, allow_experimental_unaudited: true)!
+		mut pt := envelope.open(&r_sec, &env, aad: aad, allow_experimental_unaudited: true)!
 		assert pt.len == 1024
 		subtle.zeroize(mut pt)
 	}
@@ -254,9 +256,9 @@ fn bench_envelope_per_op(warmup int, iters int, mut out []BenchResult) ! {
 	mut open_ns := []i64{len: iters}
 	for i in 0 .. iters {
 		t0 := time.sys_mono_now()
-		env := envelope.seal(&r_pub, payload, aad: aad)!
+		env := envelope.seal(&r_pub, payload, aad: aad, allow_experimental_unaudited: true)!
 		t1 := time.sys_mono_now()
-		mut pt := envelope.open(&r_sec, &env, aad: aad)!
+		mut pt := envelope.open(&r_sec, &env, aad: aad, allow_experimental_unaudited: true)!
 		t2 := time.sys_mono_now()
 		if pt.len != 1024 {
 			return error('envelope benchmark length mismatch')
@@ -265,8 +267,8 @@ fn bench_envelope_per_op(warmup int, iters int, mut out []BenchResult) ! {
 		open_ns[i] = t2 - t1
 		subtle.zeroize(mut pt)
 	}
-	out << summarize_samples('Envelope X25519MLKEM768 1KiB seal', seal_ns)
-	out << summarize_samples('Envelope X25519MLKEM768 1KiB open', open_ns)
+	out << summarize_samples('Envelope X25519MLKEM768 (experimental) 1KiB seal', seal_ns)
+	out << summarize_samples('Envelope X25519MLKEM768 (experimental) 1KiB open', open_ns)
 }
 
 fn main() {
@@ -280,10 +282,12 @@ fn main() {
 	bench_slhdsa_per_op(.shake_128f, 2, 5, mut results) or { panic(err) }
 	bench_slhdsa_per_op(.sha2_128f, 2, 5, mut results) or { panic(err) }
 	bench_hybrid_per_op(20, 200, mut results) or { panic(err) }
-	bench_hpke_per_op(.x25519_mlkem768, .chacha20_poly1305, 'HPKE X25519MLKEM768 ChaCha20 1KiB',
+	bench_hpke_per_op(.dhkem_x25519_hkdf_sha256, .chacha20_poly1305, 'HPKE RFC9180 DHKEM-X25519 ChaCha20 1KiB',
 		10, 100, mut results) or { panic(err) }
-	bench_hpke_per_op(.ml_kem_768, .aes_256_gcm, 'HPKE ML-KEM-768 AES256GCM 1KiB', 10,
-		100, mut results) or { panic(err) }
+	bench_hpke_per_op(.x25519_mlkem768, .chacha20_poly1305, 'HPKE X25519MLKEM768 (experimental) ChaCha20 1KiB',
+		10, 100, mut results) or { panic(err) }
+	bench_hpke_per_op(.ml_kem_768, .aes_256_gcm, 'HPKE ML-KEM-768 (experimental) AES256GCM 1KiB',
+		10, 100, mut results) or { panic(err) }
 	bench_envelope_per_op(10, 100, mut results) or { panic(err) }
 
 	println('OPERATION\tITERS\tMEDIAN_US\tP95_US\tUS_PER_OP\tOPS_PER_SEC')

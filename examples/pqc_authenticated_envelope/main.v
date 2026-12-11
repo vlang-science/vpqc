@@ -6,9 +6,14 @@ import vpqc.mldsa
 import vpqc.subtle
 
 fn main() {
-	hek, hdk := hybrid.keygen() or { panic(err) }
-	r_pub := envelope.RecipientPublicKey.for_hybrid(hek)
-	mut r_sec := envelope.RecipientSecretKey.for_hybrid(hdk)
+	// EXPERIMENTAL / CUSTOM WIRE FORMAT: VPQC v1 envelopes and hybrid KEM require explicit opt-in.
+	hek, hdk := hybrid.keygen(allow_experimental_unaudited: true) or { panic(err) }
+	r_pub := envelope.RecipientPublicKey.for_hybrid(hek, allow_experimental_unaudited: true) or {
+		panic(err)
+	}
+	mut r_sec := envelope.RecipientSecretKey.for_hybrid(hdk, allow_experimental_unaudited: true) or {
+		panic(err)
+	}
 	defer {
 		r_sec.zeroize()
 	}
@@ -22,19 +27,26 @@ fn main() {
 	aad := 'channel=vpqc-demo;version=1'.bytes()
 	secret_msg := 'Confidential post-quantum telemetry packet'.bytes()
 
-	env := envelope.seal(&r_pub, secret_msg, aad: aad, signer: &sender_sk) or { panic(err) }
+	env := envelope.seal(&r_pub, secret_msg,
+		aad:                          aad
+		signer:                       &sender_sk
+		allow_experimental_unaudited: true
+	) or { panic(err) }
 	wire := env.to_bytes()
-	parsed := envelope.envelope_from_bytes(wire) or { panic(err) }
+	parsed := envelope.envelope_from_bytes(wire, allow_experimental_unaudited: true) or {
+		panic(err)
+	}
 
 	mut opened := envelope.open(&r_sec, &parsed,
-		aad:               aad
-		expected_signer:   &sender_pk
-		require_signature: true
+		aad:                          aad
+		expected_signer:              &sender_pk
+		require_signature:            true
+		allow_experimental_unaudited: true
 	) or { panic(err) }
 	defer {
 		subtle.zeroize(mut opened)
 	}
 
 	assert opened == secret_msg
-	println('PQC Authenticated Envelope OK: wire=${wire.len}B payload=${opened.len}B')
+	println('[EXPERIMENTAL/OPT-IN] PQC Authenticated Envelope OK: wire=${wire.len}B payload=${opened.len}B')
 }

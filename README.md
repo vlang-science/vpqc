@@ -13,6 +13,8 @@
 [vlang.io](https://vlang.io) |
 [Portal](https://vlang-science.github.io/vpqc/) |
 [Architecture](docs/ARCHITECTURE.md) |
+[Standards Audit](docs/CRYPTO_STANDARDS_AUDIT.md) |
+[Expert Review Gate](docs/EXPERT_REVIEW_GATE.md) |
 [Examples](examples/) |
 [Benchmarks](benchmarks/) |
 [Project #5](https://github.com/orgs/vlang-science/projects/5) |
@@ -29,28 +31,46 @@
 
 </div>
 
-`vpqc` (`v0.3.0`) is the Pure-V Post-Quantum Cryptography module for the **Vlang Science**
-ecosystem (`vlang-science/vpqc`). It delivers standardized NIST PQC primitives (**FIPS 203**,
-**FIPS 204**, full **12/12 FIPS 205**), **RFC 9180 PQ-Hybrid HPKE**, hybrid KEM and composite
-signatures, authenticated KEM-DEM envelopes, bounded PEM/OID codecs, runnable examples,
-reproducible benchmarks, and NIST IR 8547 / SP 800-227 source + X.509/PEM/CSR migration auditing
-with **strict cryptographic isolation** (`dependencies: []`, `libcrypto_count=0`).
+> **Pre-Audit Notice & Production Gate (`v0.4.0`):** `vpqc` implements NIST FIPS 203/204/205 and
+> RFC 9180 classical `DHKEM(X25519, HKDF-SHA256)` HPKE verified against KATs / OpenSSL `4.1.1`,
+> but **has not yet completed an independent external cryptographic & side-channel audit**.
+> See [`docs/EXPERT_REVIEW_GATE.md`](docs/EXPERT_REVIEW_GATE.md): **`v1.0.0` production
+> certification is explicitly blocked until external expert sign-off.** Draft / custom
+> constructions (PQ-HPKE per `draft-ietf-hpke-pq`, `vpqc.hybrid`, and `vpqc.envelope`) are
+> disabled by default and require explicit `allow_experimental_unaudited: true` opt-in.
 
-## Packages
+`vpqc` (`v0.4.0`) is the Pure-V Post-Quantum Cryptography module for the **Vlang Science**
+ecosystem (`vlang-science/vpqc`). It provides NIST PQC primitives (**FIPS 203**, **FIPS 204**,
+full **12/12 FIPS 205**), **RFC 9180** classical `DHKEM(X25519, HKDF-SHA256)` HPKE, explicitly
+opted-in experimental/draft PQ-HPKE, hybrid KEM/composite signatures, and KEM-DEM envelopes, bounded
+raw-key PEM/OID codecs, runnable examples, reproducible benchmarks, and NIST IR 8547 / SP 800-227
+source + X.509/PEM/CSR migration auditing with **strict cryptographic isolation**
+(`dependencies: []`, `libcrypto_count=0`).
+
+## Packages & Standardization Status
+
+### Standardized & KAT-Verified (Pre-Audit Beta)
 
 | Package | Standard | Implementation | Default Pure-V |
 |---|---|---|---|
 | `vpqc.subtle` | Constant-time & zeroization | `crypto.subtle`, volatile `wipe_bytes`, `dudect` Welch t-test | Yes |
 | `vpqc.mlkem` | **FIPS 203** (`ML-KEM-512/768/1024`) | Zero-alloc stack SHAKE/NTT, CT Barrett reduction, KATs | Yes |
-| `vpqc.mldsa` | **FIPS 204** (`ML-DSA-44/65/87`) | Pure V wrapper over `x.crypto.mldsa` with in-place zeroize | Yes |
+| `vpqc.mldsa` | **FIPS 204** (`ML-DSA-44/65/87`) | Pure V wrapper over `x.crypto.mldsa` with key `zeroize` | Yes |
 | `vpqc.slhdsa` | **FIPS 205** (all **12/12** sets) | Pure-V `SHAKE-*` & `SHA2-*` + TreeHash (optional OpenSSL FFI) | Yes (12/12), zero `-lcrypto` |
-| `vpqc.hpke` | **RFC 9180** PQ-Hybrid HPKE | `X25519MLKEM768`/`ML-KEM-768` + `HKDF-SHA256` + AEAD | Yes |
-| `vpqc.hybrid` | `X25519MLKEM768` & `Ed25519+ML-DSA-65` | `x.crypto.curve25519` + `vpqc.mlkem` + `crypto.ed25519` + `vpqc.mldsa` | Yes |
-| `vpqc.envelope` | Authenticated PQC KEM-DEM | `ML-KEM-768`/`X25519MLKEM768` + `HKDF-SHA256` + `AES-256-CTR` + `HMAC` | Yes |
-| `vpqc.codec` | Bounded PEM armor & NIST OIDs | All 12 FIPS 205 + FIPS 203/204 OIDs + size-capped PEM | Yes |
+| `vpqc.hpke` (default) | **RFC 9180** (`DHKEM(X25519, HKDF-SHA256)`) | Classical RFC 9180 Base mode (`AES-128/256-GCM`, `ChaCha20-Poly1305`), Appendix A.1.1 KAT | Yes |
+| `vpqc.codec` | Bounded raw-key PEM & NIST CSOR OIDs | All 12 FIPS 205 + FIPS 203/204 OIDs + size-capped raw-key PEM | Yes |
 | `vpqc.migration` | **NIST IR 8547 / SP 800-227** | Source/`v.mod` + bounded X.509/PEM/CSR/DER OID scanner | Yes |
 
-## Benchmarks (`v0.3.0`, single-core Ryzen 9 5900X, Pure-V vs OpenSSL `4.1.1`)
+### Experimental / Draft / Custom Constructions (Disabled by Default — Opt-In Required)
+
+| Package / API | Specification Status | Opt-In Guard |
+|---|---|---|
+| `vpqc.hpke` PQ suites (`0x0041`, `0x647a`) | **Draft (`draft-ietf-hpke-pq` / X-Wing)** — NOT finalized in RFC 9180 | `allow_experimental_unaudited: true` |
+| `vpqc.hybrid` (`X25519MLKEM768`) | **Draft / Custom** (X-Wing `ct_T \|\| pk_T` + custom `vpqc-x25519-mlkem768-v1`) | `allow_experimental_unaudited: true` |
+| `vpqc.hybrid` (`Ed25519+ML-DSA-65`) | **Custom** (`vpqc-ed25519-mldsa65-v1` — NOT IETF LAMPS composite-sigs) | `allow_experimental_unaudited: true` |
+| `vpqc.envelope` (`VPQC` v1 KEM-DEM) | **Custom wire format** (not CMS RFC 5652 / COSE RFC 9052) | `allow_experimental_unaudited: true` |
+
+## Benchmarks (`v0.3.0` / `v0.4.0`, single-core Ryzen 9 5900X, Pure-V vs OpenSSL `4.1.1`)
 
 - **`ML-KEM-512`:** `65.6 us/op` (**1.71x** vs `v0.2.0`; beats OpenSSL `4.1.1` `69.5 us/op`).
 - **`ML-KEM-768`:** `102.5 us/op` (**1.82x** vs `v0.2.0`; decaps `37.3` vs OpenSSL `37.8 us`).
@@ -68,7 +88,9 @@ with **strict cryptographic isolation** (`dependencies: []`, `libcrypto_count=0`
   `SLH-DSA` parameter sets.
 - Production `keygen`, `encaps`, `sign`, and `seal` draw randomness exclusively from
   `crypto.rand.bytes`. Deterministic `*_derand` / `from_seed` APIs are explicitly documented for
-  NIST KATs and reproducible tests only.
+  NIST/RFC KATs and reproducible tests only.
+- Unaudited / draft / custom constructions are disabled by default and require explicit
+  `allow_experimental_unaudited: true`.
 
 ## Verification
 
@@ -77,6 +99,7 @@ Run scoped single-package tests and examples from `~/.vmodules`:
 ```bash
 python3 vpqc/tools/check_isolation.py --root vpqc
 python3 vpqc/tools/audit_public_docs.py --root vpqc --summary
+python3 vpqc/tools/verify_cryptography.py
 ./vpqc/bin/test
 ```
 
@@ -89,6 +112,8 @@ v -no-parallel -cc gcc -d vpqc_slhdsa_openssl test ./vpqc/slhdsa
 ## Documentation & Governance
 
 - [VPQC Documentation Portal](https://vlang-science.github.io/vpqc/)
+- [Cryptographic Standards Audit (`v0.4.0`)](docs/CRYPTO_STANDARDS_AUDIT.md)
+- [Independent Expert Review Gate (`v1.0.0` Blocker)](docs/EXPERT_REVIEW_GATE.md)
 - [Vlang Science Project #5 — VPQC Post-Quantum Cryptography](https://github.com/orgs/vlang-science/projects/5)
 - [Architecture & Module Boundaries](docs/ARCHITECTURE.md)
 - [Examples](examples/README.md) & [Benchmarks](benchmarks/README.md)
@@ -109,8 +134,9 @@ and respectfully acknowledges prior V and open-source cryptography work:
 - Upstream V standard library contributors to `x.crypto.mldsa` (ported from Go's
   `crypto/internal/fips140/mldsa`, `BSD-3-Clause`), `x.crypto.slhdsa` (`MIT`), and
   `x.crypto.curve25519` (`MIT`).
-- Public NIST post-quantum specifications (**FIPS 203**, **FIPS 204**, **FIPS 205**, **NIST IR
-  8547**, **NIST SP 800-227**) and IETF `draft-ietf-tls-ecdhe-mlkem`.
+- Public NIST and IETF specifications (**FIPS 203**, **FIPS 204**, **FIPS 205**, **RFC 9180**,
+  **NIST IR 8547**, **NIST SP 800-227**, `draft-ietf-hpke-pq`, `draft-connolly-cfrg-xwing-kem`,
+  `draft-ietf-tls-ecdhe-mlkem`, `draft-ietf-lamps-pq-composite-sigs`).
 
 [cibadge]: https://github.com/vlang-science/vpqc/actions/workflows/ci.yml/badge.svg
 [ciurl]: https://github.com/vlang-science/vpqc/actions/workflows/ci.yml
@@ -122,5 +148,5 @@ and respectfully acknowledges prior V and open-source cryptography work:
 [projecturl]: https://github.com/orgs/vlang-science/projects/5
 [licensebadge]: https://img.shields.io/badge/License-MIT-blue.svg
 [licenseurl]: LICENSE
-[purevpqcbadge]: https://img.shields.io/badge/Pure--V-FIPS%20203%20%7C%20204%20%7C%20205-14B8A6.svg
+[purevpqcbadge]: https://img.shields.io/badge/Pure--V-FIPS%20203%20%7C%20204%20%7C%20205%20%7C%20RFC%209180-14B8A6.svg
 [zerodepsbadge]: https://img.shields.io/badge/dependencies-%5B%5D-0F172A.svg

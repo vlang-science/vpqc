@@ -109,6 +109,9 @@ run_examples() {
 echo "Running vpqc isolation check..."
 python3 "${ROOT_DIR}/tools/check_isolation.py" --root "${ROOT_DIR}"
 
+echo "Running vpqc public docs audit..."
+python3 "${ROOT_DIR}/tools/audit_public_docs.py" --root "${ROOT_DIR}" --summary
+
 if [[ ${examples_only} -eq 1 ]]; then
 	run_examples
 	exit 0

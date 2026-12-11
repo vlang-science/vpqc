@@ -329,7 +329,8 @@ pub fn private_key_pem_label(alg AlgorithmId) string {
 	return '${oid_info(alg).name} PRIVATE KEY'
 }
 
-// encode_public_key_pem validates `raw` length for `alg` and encodes it as PEM armor.
+// encode_public_key_pem validates raw key length for `alg` and encodes raw key bytes as bounded
+// PEM armor (custom `<ALG> PUBLIC KEY` label; NOT ASN.1 SubjectPublicKeyInfo DER).
 pub fn encode_public_key_pem(alg AlgorithmId, raw []u8) !string {
 	info := oid_info(alg)
 	if raw.len != info.public_key_size {
@@ -348,7 +349,8 @@ pub fn decode_public_key_pem(pem_text string, alg AlgorithmId) ![]u8 {
 	return blk.payload
 }
 
-// encode_private_key_pem validates `raw` length for `alg` and encodes it as PEM armor.
+// encode_private_key_pem validates raw key length for `alg` and encodes raw key bytes as bounded
+// PEM armor (custom `<ALG> PRIVATE KEY` label; NOT ASN.1 PKCS#8 PrivateKeyInfo DER).
 pub fn encode_private_key_pem(alg AlgorithmId, raw []u8) !string {
 	info := oid_info(alg)
 	if raw.len != info.private_key_size {

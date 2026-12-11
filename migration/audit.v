@@ -84,16 +84,16 @@ const pattern_rules = [
 		primitive:      'X25519MLKEM768'
 		classification: .hybrid_recommended
 		nist_reference: 'NIST SP 800-227 / IETF draft-ietf-tls-ecdhe-mlkem'
-		recommendation: 'Retain hybrid X25519+ML-KEM-768 transition profile and monitor pure-PQC policy milestones.'
-		v_snippet:      'import vpqc.hybrid; ek, dk := hybrid.keygen()!'
+		recommendation: 'Retain hybrid X25519+ML-KEM-768 transition profile (experimental opt-in in vpqc.hybrid) or use FIPS 203 ML-KEM-768.'
+		v_snippet:      'import vpqc.hybrid; ek, dk := hybrid.keygen(allow_experimental_unaudited: true)!'
 	},
 	PatternRule{
 		tokens:         ['secp256r1mlkem768', 'p256_mlkem768']
 		primitive:      'SecP256r1MLKEM768'
 		classification: .hybrid_recommended
 		nist_reference: 'NIST SP 800-227'
-		recommendation: 'Retain hybrid ECDHE+ML-KEM-768 transition profile.'
-		v_snippet:      'import vpqc.hybrid; ek, dk := hybrid.keygen()!'
+		recommendation: 'Retain hybrid ECDHE+ML-KEM-768 transition profile or migrate to FIPS 203 ML-KEM-768.'
+		v_snippet:      'import vpqc.mlkem; ek, dk := mlkem.keygen(.ml_kem_768)!'
 	},
 	// Standardized PQC
 	PatternRule{
@@ -169,32 +169,32 @@ const pattern_rules = [
 		primitive:      'ECDSA/ECDH'
 		classification: .quantum_vulnerable
 		nist_reference: 'NIST IR 8547'
-		recommendation: 'Migrate ECDSA signatures to ML-DSA-65 (FIPS 204) and ECDHE key exchange to X25519MLKEM768.'
-		v_snippet:      'import vpqc.mldsa; import vpqc.hybrid // sk := mldsa.generate(.ml_dsa_65)!'
+		recommendation: 'Migrate ECDSA signatures to ML-DSA-65 (FIPS 204) and ECDHE key exchange to ML-KEM-768 (FIPS 203) or hybrid X25519MLKEM768.'
+		v_snippet:      'import vpqc.mldsa; import vpqc.mlkem // sk := mldsa.generate(.ml_dsa_65)!'
 	},
 	PatternRule{
 		tokens:         ['crypto.ed25519', 'ed25519', 'ed448']
 		primitive:      'Ed25519/Ed448'
 		classification: .quantum_vulnerable
 		nist_reference: 'NIST IR 8547'
-		recommendation: 'Migrate EdDSA signatures to ML-DSA-44/65 (FIPS 204) or hybrid Ed25519+ML-DSA-65 signatures.'
-		v_snippet:      'import vpqc.hybrid // sk := hybrid.generate_sig_keypair()!'
+		recommendation: 'Migrate EdDSA signatures to ML-DSA-44/65 (FIPS 204).'
+		v_snippet:      'import vpqc.mldsa // sk := mldsa.generate(.ml_dsa_65)!'
 	},
 	PatternRule{
 		tokens:         ['x.crypto.curve25519', 'curve25519', 'x25519', 'x448']
 		primitive:      'X25519/Curve25519'
 		classification: .quantum_vulnerable
 		nist_reference: 'NIST IR 8547 / NIST SP 800-227'
-		recommendation: 'Upgrade standalone X25519 key agreement to vpqc.hybrid (X25519MLKEM768) or ML-KEM-768.'
-		v_snippet:      'import vpqc.hybrid // ek, dk := hybrid.keygen()!'
+		recommendation: 'Upgrade standalone X25519 key agreement to ML-KEM-768 (FIPS 203) or experimental X25519MLKEM768.'
+		v_snippet:      'import vpqc.mlkem // ek, dk := mlkem.keygen(.ml_kem_768)!'
 	},
 	PatternRule{
 		tokens:         ['net.openssl', 'net.mbedtls', 'tls_ecdhe_rsa', 'tls_ecdhe_ecdsa']
 		primitive:      'Classical TLS'
 		classification: .quantum_vulnerable
 		nist_reference: 'NIST IR 8547'
-		recommendation: 'Audit TLS cipher/group negotiation to enable X25519MLKEM768 key share and PQC certificates.'
-		v_snippet:      'import vpqc.envelope // env := envelope.seal(&recipient, data)!'
+		recommendation: 'Audit TLS cipher/group negotiation to enable X25519MLKEM768 key share and PQC certificates; use RFC 9180 HPKE or FIPS 203/204 primitives.'
+		v_snippet:      'import vpqc.mlkem; import vpqc.mldsa // ek, dk := mlkem.keygen(.ml_kem_768)!'
 	},
 	// Quantum-weakened symmetric / hash primitives (Grover / collision bounds)
 	PatternRule{
@@ -203,7 +203,7 @@ const pattern_rules = [
 		classification: .quantum_weakened
 		nist_reference: 'NIST IR 8547'
 		recommendation: 'Upgrade AES-128 to AES-256 for 128-bit post-quantum security margin against Grover search.'
-		v_snippet:      'import vpqc.envelope // Uses AES-256-CTR + HMAC-SHA256'
+		v_snippet:      'import vpqc.hpke // Uses RFC 9180 AES-256-GCM or ChaCha20-Poly1305'
 	},
 	PatternRule{
 		tokens:         ['crypto.sha1', 'sha-1', 'sha1', 'crypto.md5', 'md5']
@@ -324,7 +324,7 @@ pub fn scan_vmod(content string) []Finding {
 			classification: Classification.quantum_vulnerable.label()
 			nist_reference: 'NIST IR 8547 / NIST SP 800-227'
 			recommendation: 'Verify classical TLS/crypto dependencies support hybrid X25519MLKEM768 and FIPS 203/204.'
-			v_snippet:      'import vpqc.hybrid; import vpqc.mldsa; import vpqc.slhdsa'
+			v_snippet:      'import vpqc.mlkem; import vpqc.mldsa; import vpqc.slhdsa'
 		}
 	}
 	return findings
@@ -616,8 +616,8 @@ const classical_oid_rules = [
 		primitive:      'X25519'
 		classification: .quantum_vulnerable
 		nist_reference: 'NIST IR 8547 / NIST SP 800-227'
-		recommendation: 'Upgrade standalone X25519 keys to X25519MLKEM768 or ML-KEM-768.'
-		v_snippet:      'import vpqc.hybrid; ek, dk := hybrid.keygen()!'
+		recommendation: 'Upgrade standalone X25519 keys to ML-KEM-768 (FIPS 203) or experimental X25519MLKEM768.'
+		v_snippet:      'import vpqc.mlkem; ek, dk := mlkem.keygen(.ml_kem_768)!'
 	},
 	OidRule{
 		oid:            '1.3.101.111'
@@ -632,8 +632,8 @@ const classical_oid_rules = [
 		primitive:      'Ed25519'
 		classification: .quantum_vulnerable
 		nist_reference: 'NIST IR 8547'
-		recommendation: 'Migrate Ed25519 certificate keys to ML-DSA-44/65 or hybrid Ed25519+ML-DSA-65.'
-		v_snippet:      'import vpqc.hybrid; sk := hybrid.generate_sig_keypair()!'
+		recommendation: 'Migrate Ed25519 certificate keys to ML-DSA-44/65 (FIPS 204).'
+		v_snippet:      'import vpqc.mldsa; sk := mldsa.generate(.ml_dsa_65)!'
 	},
 	OidRule{
 		oid:            '1.3.101.113'

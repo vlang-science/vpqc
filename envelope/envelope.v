@@ -27,7 +27,17 @@ pub enum KemKind as u8 {
 	x25519_mlkem768 = 2
 }
 
+// EnvelopeOpts gates experimental/custom `VPQC` v1 envelope key wrapping and wire decoding.
+// The `VPQC` v1 KEM-DEM format is a custom unaudited wire construction (not CMS RFC 5652 or
+// COSE RFC 9052) and requires `allow_experimental_unaudited: true`.
+@[params]
+pub struct EnvelopeOpts {
+pub:
+	allow_experimental_unaudited bool
+}
+
 // RecipientPublicKey identifies a recipient's ML-KEM-768 or X25519MLKEM768 encapsulation key.
+// EXPERIMENTAL / CUSTOM CONSTRUCTION: for use only with opted-in `VPQC` v1 envelopes.
 pub struct RecipientPublicKey {
 pub:
 	kind      KemKind
@@ -36,32 +46,40 @@ pub:
 }
 
 // RecipientSecretKey identifies a recipient's ML-KEM-768 or X25519MLKEM768 decapsulation key.
+// EXPERIMENTAL / CUSTOM CONSTRUCTION: for use only with opted-in `VPQC` v1 envelopes.
 pub struct RecipientSecretKey {
 pub:
 	kind KemKind
 mut:
 	mlkem_dk  mlkem.DecapsulationKey
 	hybrid_dk hybrid.DecapsulationKey
+	zeroized  bool
 }
 
-// SealOpts configures optional AAD and ML-DSA-65 sender authentication when sealing an envelope.
+// SealOpts configures optional AAD, ML-DSA-65 sender authentication, and explicit opt-in
+// when sealing a custom `VPQC` v1 envelope.
 @[params]
 pub struct SealOpts {
 pub:
-	aad    []u8
-	signer ?&mldsa.PrivateKey
+	aad                          []u8
+	signer                       ?&mldsa.PrivateKey
+	allow_experimental_unaudited bool
 }
 
-// OpenOpts configures optional AAD and ML-DSA-65 sender verification when opening an envelope.
+// OpenOpts configures optional AAD, ML-DSA-65 sender verification, and explicit opt-in
+// when opening a custom `VPQC` v1 envelope.
 @[params]
 pub struct OpenOpts {
 pub:
-	aad               []u8
-	expected_signer   ?&mldsa.PublicKey
-	require_signature bool
+	aad                          []u8
+	expected_signer              ?&mldsa.PublicKey
+	require_signature            bool
+	allow_experimental_unaudited bool
 }
 
-// Envelope represents an authenticated post-quantum KEM-DEM encrypted payload.
+// Envelope represents a custom `VPQC` v1 authenticated post-quantum KEM-DEM payload.
+// EXPERIMENTAL / CUSTOM CONSTRUCTION: not standardized (not CMS/COSE/RFC 9180);
+// requires `allow_experimental_unaudited: true`.
 pub struct Envelope {
 pub:
 	version    u8
@@ -73,8 +91,16 @@ pub:
 	signature  []u8
 }
 
+fn require_experimental_envelope(allowed bool, op string) ! {
+	if !allowed {
+		return error('envelope: `${op}` uses custom experimental `VPQC` v1 KEM-DEM wire format (not CMS/COSE/RFC 9180 standardized); pass `allow_experimental_unaudited: true` to opt in explicitly')
+	}
+}
+
 // for_mlkem768 wraps an ML-KEM-768 encapsulation key as a RecipientPublicKey.
-pub fn RecipientPublicKey.for_mlkem768(ek mlkem.EncapsulationKey) !RecipientPublicKey {
+// EXPERIMENTAL / CUSTOM CONSTRUCTION: requires `allow_experimental_unaudited: true`.
+pub fn RecipientPublicKey.for_mlkem768(ek mlkem.EncapsulationKey, opts EnvelopeOpts) !RecipientPublicKey {
+	require_experimental_envelope(opts.allow_experimental_unaudited, 'RecipientPublicKey.for_mlkem768')!
 	if ek.kind() != .ml_kem_768 {
 		return error('envelope: expected ML-KEM-768 encapsulation key')
 	}
@@ -85,7 +111,9 @@ pub fn RecipientPublicKey.for_mlkem768(ek mlkem.EncapsulationKey) !RecipientPubl
 }
 
 // for_hybrid wraps an X25519MLKEM768 encapsulation key as a RecipientPublicKey.
-pub fn RecipientPublicKey.for_hybrid(ek hybrid.EncapsulationKey) RecipientPublicKey {
+// EXPERIMENTAL / CUSTOM CONSTRUCTION: requires `allow_experimental_unaudited: true`.
+pub fn RecipientPublicKey.for_hybrid(ek hybrid.EncapsulationKey, opts EnvelopeOpts) !RecipientPublicKey {
+	require_experimental_envelope(opts.allow_experimental_unaudited, 'RecipientPublicKey.for_hybrid')!
 	return RecipientPublicKey{
 		kind:      .x25519_mlkem768
 		hybrid_ek: ek
@@ -93,7 +121,9 @@ pub fn RecipientPublicKey.for_hybrid(ek hybrid.EncapsulationKey) RecipientPublic
 }
 
 // for_mlkem768 wraps an ML-KEM-768 decapsulation key as a RecipientSecretKey.
-pub fn RecipientSecretKey.for_mlkem768(dk mlkem.DecapsulationKey) !RecipientSecretKey {
+// EXPERIMENTAL / CUSTOM CONSTRUCTION: requires `allow_experimental_unaudited: true`.
+pub fn RecipientSecretKey.for_mlkem768(dk mlkem.DecapsulationKey, opts EnvelopeOpts) !RecipientSecretKey {
+	require_experimental_envelope(opts.allow_experimental_unaudited, 'RecipientSecretKey.for_mlkem768')!
 	if dk.kind() != .ml_kem_768 {
 		return error('envelope: expected ML-KEM-768 decapsulation key')
 	}
@@ -104,19 +134,30 @@ pub fn RecipientSecretKey.for_mlkem768(dk mlkem.DecapsulationKey) !RecipientSecr
 }
 
 // for_hybrid wraps an X25519MLKEM768 decapsulation key as a RecipientSecretKey.
-pub fn RecipientSecretKey.for_hybrid(dk hybrid.DecapsulationKey) RecipientSecretKey {
+// EXPERIMENTAL / CUSTOM CONSTRUCTION: requires `allow_experimental_unaudited: true`.
+pub fn RecipientSecretKey.for_hybrid(dk hybrid.DecapsulationKey, opts EnvelopeOpts) !RecipientSecretKey {
+	require_experimental_envelope(opts.allow_experimental_unaudited, 'RecipientSecretKey.for_hybrid')!
 	return RecipientSecretKey{
 		kind:      .x25519_mlkem768
 		hybrid_dk: dk
 	}
 }
 
-// zeroize wipes the recipient secret key material.
+// zeroize wipes the recipient secret key material and marks this key handle as zeroized.
 pub fn (mut sk RecipientSecretKey) zeroize() {
+	if sk.zeroized {
+		return
+	}
 	match sk.kind {
 		.ml_kem_768 { sk.mlkem_dk.zeroize() }
 		.x25519_mlkem768 { sk.hybrid_dk.zeroize() }
 	}
+	sk.zeroized = true
+}
+
+// is_zeroized reports whether `zeroize` has been called on this recipient secret key.
+pub fn (sk &RecipientSecretKey) is_zeroized() bool {
+	return sk.zeroized
 }
 
 fn append_u32_be(mut dst []u8, val u32) {
@@ -173,10 +214,12 @@ fn build_sig_transcript(transcript []u8, tag []u8) []u8 {
 	return buf
 }
 
-// seal encrypts and authenticates `plaintext` for `recipient` using a KEM-DEM construction
-// (ML-KEM-768 or X25519MLKEM768 + HKDF-SHA256 + AES-256-CTR + HMAC-SHA256 Encrypt-then-MAC)
-// and optional ML-DSA-65 sender signature binding.
+// seal encrypts and authenticates `plaintext` for `recipient` using a custom `VPQC` v1 KEM-DEM
+// construction (ML-KEM-768 or X25519MLKEM768 X-Wing combiner + HKDF-SHA256 + AES-256-CTR +
+// HMAC-SHA256 Encrypt-then-MAC) and optional ML-DSA-65 sender signature binding.
+// EXPERIMENTAL / CUSTOM CONSTRUCTION: requires `allow_experimental_unaudited: true`.
 pub fn seal(recipient &RecipientPublicKey, plaintext []u8, opts SealOpts) !Envelope {
+	require_experimental_envelope(opts.allow_experimental_unaudited, 'seal')!
 	if plaintext.len > max_payload_bytes {
 		return error('envelope: plaintext exceeds maximum bounded payload (${max_payload_bytes} bytes)')
 	}
@@ -186,8 +229,15 @@ pub fn seal(recipient &RecipientPublicKey, plaintext []u8, opts SealOpts) !Envel
 
 	salt := rand.bytes(salt_size)!
 	kem_ct, mut ss := match recipient.kind {
-		.ml_kem_768 { mlkem.encaps(&recipient.mlkem_ek)! }
-		.x25519_mlkem768 { hybrid.encaps(&recipient.hybrid_ek)! }
+		.ml_kem_768 {
+			mlkem.encaps(&recipient.mlkem_ek)!
+		}
+		.x25519_mlkem768 {
+			hybrid.encaps(&recipient.hybrid_ek,
+				mode:                         .xwing_sha3_256
+				allow_experimental_unaudited: true
+			)!
+		}
 	}
 	defer {
 		subtle.zeroize(mut ss)
@@ -232,7 +282,12 @@ pub fn seal(recipient &RecipientPublicKey, plaintext []u8, opts SealOpts) !Envel
 
 // open verifies the HMAC-SHA256 tag (and optional ML-DSA-65 sender signature) in constant time
 // and decrypts the envelope payload using `recipient`.
+// EXPERIMENTAL / CUSTOM CONSTRUCTION: requires `allow_experimental_unaudited: true`.
 pub fn open(recipient &RecipientSecretKey, env &Envelope, opts OpenOpts) ![]u8 {
+	require_experimental_envelope(opts.allow_experimental_unaudited, 'open')!
+	if recipient.zeroized {
+		return error('envelope: recipient secret key has been zeroized')
+	}
 	if env.version != envelope_version {
 		return error('envelope: unsupported version ${env.version}')
 	}
@@ -251,13 +306,23 @@ pub fn open(recipient &RecipientSecretKey, env &Envelope, opts OpenOpts) ![]u8 {
 	if env.ciphertext.len > max_payload_bytes {
 		return error('envelope: ciphertext exceeds maximum bounded payload')
 	}
+	if opts.require_signature && opts.expected_signer == none {
+		return error('envelope: require_signature=true requires expected_signer to be provided')
+	}
 	if opts.require_signature && env.signature.len == 0 {
 		return error('envelope: sender signature required but missing')
 	}
 
 	mut ss := match recipient.kind {
-		.ml_kem_768 { mlkem.decaps(&recipient.mlkem_dk, env.kem_ct)! }
-		.x25519_mlkem768 { hybrid.decaps(&recipient.hybrid_dk, env.kem_ct)! }
+		.ml_kem_768 {
+			mlkem.decaps(&recipient.mlkem_dk, env.kem_ct)!
+		}
+		.x25519_mlkem768 {
+			hybrid.decaps(&recipient.hybrid_dk, env.kem_ct,
+				mode:                         .xwing_sha3_256
+				allow_experimental_unaudited: true
+			)!
+		}
 	}
 	defer {
 		subtle.zeroize(mut ss)
@@ -320,8 +385,10 @@ pub fn (env &Envelope) to_bytes() []u8 {
 	return out
 }
 
-// envelope_from_bytes decodes and bounds-checks a serialized Envelope.
-pub fn envelope_from_bytes(raw []u8) !Envelope {
+// envelope_from_bytes decodes and bounds-checks a serialized `VPQC` v1 Envelope.
+// EXPERIMENTAL / CUSTOM CONSTRUCTION: requires `allow_experimental_unaudited: true`.
+pub fn envelope_from_bytes(raw []u8, opts EnvelopeOpts) !Envelope {
+	require_experimental_envelope(opts.allow_experimental_unaudited, 'envelope_from_bytes')!
 	if raw.len < 26 {
 		return error('envelope: serialized buffer too short (${raw.len} bytes)')
 	}
