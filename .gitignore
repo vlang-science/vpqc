@@ -17,3 +17,6 @@
 *.swo
 .vscode/
 .idea/
+
+# MegaLinter
+megalinter-reports/

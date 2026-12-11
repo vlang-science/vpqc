@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+title: "VPQC: V Post-Quantum Cryptography"
+message: "If you use VPQC in research or engineering work, please cite it using the metadata from this file."
+type: software
+authors:
+  - name: "Ulises Jeremias Cornejo Fandos"
+    alias: "ulises-jeremias"
+  - name: "Vlang Science Contributors"
+repository-code: "https://github.com/vlang-science/vpqc"
+url: "https://vlang-science.github.io/vpqc/"
+license: MIT
+version: "0.4.0"
+date-released: "2026-12-11"
+keywords:
+  - vlang
+  - post-quantum-cryptography
+  - fips-203
+  - fips-204
+  - fips-205
+  - hpke
+  - vlang-science

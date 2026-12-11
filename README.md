@@ -47,6 +47,14 @@ raw-key PEM/OID codecs, runnable examples, reproducible benchmarks, and NIST IR 
 source + X.509/PEM/CSR migration auditing with **strict cryptographic isolation**
 (`dependencies: []`, `libcrypto_count=0`).
 
+## Installation
+
+Install `vpqc` directly via VPM (pure V with `dependencies: []`):
+
+```bash
+v install https://github.com/vlang-science/vpqc
+```
+
 ## Packages & Standardization Status
 
 ### Standardized & KAT-Verified (Pre-Audit Beta)
