@@ -1,0 +1,15 @@
+# Betterleaks configuration for vpqc.
+# The NIST ACVP test vectors under mlkem/testdata/ are public, deterministic
+# known-answer data (see docs/ACVP_EVIDENCE.md): their hex fields are test
+# inputs/outputs, not secrets. Keep the default rule set and allowlist only
+# those paths so real secret detection stays enabled everywhere else.
+title = "vpqc betterleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Public NIST ACVP ML-KEM test vectors (docs/ACVP_EVIDENCE.md)"
+paths = [
+  '''mlkem/testdata/''',
+]

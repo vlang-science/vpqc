@@ -10,7 +10,7 @@ audit, and nothing here makes `vpqc` production-ready. The Pre-Audit Notice in
 ## Source
 
 | Item | Value |
-|---|---|
+| --- | --- |
 | Upstream repository | <https://github.com/usnistgov/ACVP-Server> |
 | Pinned commit | `c719d09ba78c58c8a2083f0967c23fafb2e088bc` (2026-12-01) |
 | KeyGen file | `gen-val/json-files/ML-KEM-keyGen-FIPS203/internalProjection.json` |
@@ -30,7 +30,7 @@ Only the groups needed for a first reproducible, externally anchored ML-KEM
 slice are vendored:
 
 | Corpus file | ACVP group | Cases | Fields kept |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `mlkem/testdata/acvp_ml_kem_768_keygen.json` | keyGen tgId 2, AFT, ML-KEM-768 | 25 | `tcid`, `d`, `z`, `ek`, `dk` |
 | `mlkem/testdata/acvp_ml_kem_768_encapdecap.json` | encapDecap tgId 2, AFT, encapsulation, ML-KEM-768 | 25 | `tcid`, `ek`, `dk`, `m`, `c`, `k` |
 
