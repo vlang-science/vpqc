@@ -19,21 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-Third-Party & Standards Notices
-
-1. NIST Standards & Reference Test Vectors:
-   Algorithms and KAT test vectors implement public NIST specifications
-   (FIPS 203 ML-KEM, FIPS 204 ML-DSA, FIPS 205 SLH-DSA, NIST IR 8547,
-   NIST SP 800-227) and IETF draft-ietf-tls-ecdhe-mlkem.
-
-2. V Standard Library Cryptographic Primitives:
-   - `vpqc/mldsa` wraps V stdlib `x.crypto.mldsa`, which was ported from
-     Go's `crypto/internal/fips140/mldsa` (Copyright 2025 The Go Authors,
-     BSD-3-Clause license; see V stdlib `vlib/x/crypto/mldsa/LICENSE`).
-   - `vpqc/hybrid` uses V stdlib `x.crypto.curve25519` (MIT) and `crypto.sha3` /
-     `crypto.hkdf` (MIT).
-   - `vpqc/slhdsa` (optional `-d vpqc_slhdsa_openssl` build only) wraps
-     V stdlib `x.crypto.slhdsa` (MIT) linking system OpenSSL 3.5+ `libcrypto`.
