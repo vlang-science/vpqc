@@ -3,7 +3,8 @@
     "**/.git/**",
     "**/bin/**",
     "**/examples/**",
-    "**/benchmarks/openssl_bench.c",
+    "**/benchmarks/**",
+    "**/tools/verify_cryptography.py",
     "**/megalinter-reports/**",
     "**/.github/workflows/todo.yml",
     "**/*megalinter_file_names_cspell.txt"
