@@ -5,5 +5,5 @@ contact_links:
     url: https://github.com/vlang-science/vpqc/security/advisories/new
     about: Privately report cryptographic, side-channel, or memory-safety vulnerabilities
   - name: 💬 General Question
-    url: https://github.com/vlang-science/vpqc/discussions/categories/q-a
-    about: Please ask and answer questions as a discussion thread
+    url: https://github.com/vlang-science/vpqc/issues
+    about: Browse open issues or open a scoped issue before submitting a PR

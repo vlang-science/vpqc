@@ -33,7 +33,7 @@ body:
       options:
         - label: I may be able to implement this feature request
           required: false
-        - label: This feature preserves ADR-004 cryptographic isolation (`dependencies: []`)
+        - label: 'This feature preserves ADR-004 cryptographic isolation (`dependencies: []`)'
           required: false
   - type: input
     id: version
