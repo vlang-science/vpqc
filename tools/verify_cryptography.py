@@ -10,12 +10,19 @@ Cross-checks:
    OpenSSL `EVP_PKEY` ML-DSA via `ctypes`.
 4. All 12 NIST FIPS 205 SLH-DSA (SHA2 + SHAKE 128/192/256 s/f) KAT vectors in
    `slhdsa/slhdsa_test.v` directly against OpenSSL `EVP_PKEY` SLH-DSA via `ctypes`.
+5. The trimmed NIST ACVP ML-KEM-768 corpus in `mlkem/testdata/` (see
+   `docs/ACVP_EVIDENCE.md`): every keyGen case is re-derived byte-for-byte against
+   OpenSSL `EVP_PKEY` (seed = d||z), and every encapsulation case is checked for
+   FIPS 203 structural consistency (lengths, `dk` embeds `ek`, `H(ek)` matches).
+   Byte-exact encapsulation/decapsulation against the NIST values is enforced by
+   the V test `mlkem/acvp_test.v`.
 """
 
 from __future__ import annotations
 
 import ctypes
 import hashlib
+import json
 import re
 import sys
 from pathlib import Path
@@ -324,6 +331,44 @@ def verify_slhdsa_kats_with_openssl(root: Path, lib: ctypes.CDLL, ver: int) -> N
     print(f"OpenSSL {hex(ver)} live EVP_PKEY SLH-DSA all 12 SHA2/SHAKE KAT cross-check passed.")
 
 
+def verify_acvp_mlkem_corpus(root: Path, lib: ctypes.CDLL, ver: int) -> None:
+    testdata = root / "mlkem" / "testdata"
+    keygen = json.loads((testdata / "acvp_ml_kem_768_keygen.json").read_text(encoding="utf-8"))
+    encap = json.loads((testdata / "acvp_ml_kem_768_encapdecap.json").read_text(encoding="utf-8"))
+    assert keygen["parameter_set"] == "ML-KEM-768"
+    assert encap["parameter_set"] == "ML-KEM-768"
+
+    # keyGen: re-derive every (ek, dk) byte-for-byte with OpenSSL from seed=d||z.
+    # The ikme is irrelevant to the returned key material; any 32 bytes work.
+    dummy_ikme = bytes(32)
+    for tc in keygen["tests"]:
+        seed = bytes.fromhex(tc["d"] + tc["z"])
+        ek, dk, _ct, _ss = _openssl_mlkem_kat(lib, b"ML-KEM-768", seed, dummy_ikme)
+        assert ek.hex() == tc["ek"], f"ACVP keyGen tcId={tc['tcid']} ek mismatch vs OpenSSL"
+        assert dk.hex() == tc["dk"], f"ACVP keyGen tcId={tc['tcid']} dk mismatch vs OpenSSL"
+
+    # encapsulation: structural FIPS 203 consistency of each corpus record.
+    # dk layout (768): dk_pke(1152) || ek(1184) || H(ek)(32) || z(32) = 2400.
+    for tc in encap["tests"]:
+        ek = bytes.fromhex(tc["ek"])
+        dk = bytes.fromhex(tc["dk"])
+        assert len(ek) == 1184, f"ACVP encap tcId={tc['tcid']} ek length"
+        assert len(dk) == 2400, f"ACVP encap tcId={tc['tcid']} dk length"
+        assert len(bytes.fromhex(tc["c"])) == 1088, f"ACVP encap tcId={tc['tcid']} c length"
+        assert len(bytes.fromhex(tc["m"])) == 32, f"ACVP encap tcId={tc['tcid']} m length"
+        assert len(bytes.fromhex(tc["k"])) == 32, f"ACVP encap tcId={tc['tcid']} k length"
+        assert dk[1152:2336] == ek, f"ACVP encap tcId={tc['tcid']} dk does not embed ek"
+        assert dk[2336:2368] == hashlib.sha3_256(ek).digest(), (
+            f"ACVP encap tcId={tc['tcid']} dk H(ek) mismatch"
+        )
+
+    print(
+        f"OpenSSL {hex(ver)} ACVP ML-KEM-768 corpus cross-check passed "
+        f"({len(keygen['tests'])} keyGen byte-exact, "
+        f"{len(encap['tests'])} encapsulation structurally consistent)."
+    )
+
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
     verify_hybrid_and_aead_vectors(root)
@@ -333,6 +378,7 @@ def main() -> int:
         verify_mlkem_kats_with_openssl(root, lib, ver)
         verify_mldsa_kats_with_openssl(root, lib, ver)
         verify_slhdsa_kats_with_openssl(root, lib, ver)
+        verify_acvp_mlkem_corpus(root, lib, ver)
     return 0
 
 
