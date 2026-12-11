@@ -1,8 +1,10 @@
 module migration
 
+import encoding.base64
 import json2
 import os
 import strings
+import vpqc.codec
 
 // Classification categorizes cryptographic algorithms per NIST IR 8547 and SP 800-227.
 pub enum Classification {
@@ -382,6 +384,27 @@ pub fn scan_directory(root string, max_files int) !InventoryReport {
 	files.sort()
 	for path in files {
 		rel := path.trim_string_left(root).trim_left('/')
+		ext := os.file_ext(path).to_lower()
+		if ext in ['.pem', '.crt', '.cer', '.csr', '.der'] {
+			raw := os.read_bytes(path) or { continue }
+			if raw.len == 0 || raw.len > max_cert_input_bytes {
+				continue
+			}
+			if ext == '.der' {
+				cert_findings := scan_der_certificate(rel, raw) or { continue }
+				findings << cert_findings
+			} else {
+				text := raw.bytestr()
+				if text.contains('-----BEGIN ') {
+					cert_findings := scan_x509_pem(rel, text) or { continue }
+					findings << cert_findings
+				} else if raw[0] == 0x30 {
+					cert_findings := scan_der_certificate(rel, raw) or { continue }
+					findings << cert_findings
+				}
+			}
+			continue
+		}
 		content := os.read_file(path) or { continue }
 		if os.base(path) == 'v.mod' {
 			vmod_findings := scan_vmod(content)
@@ -444,7 +467,485 @@ fn is_scannable_file(name string) bool {
 		return true
 	}
 	ext := os.file_ext(name).to_lower()
-	return ext in ['.v', '.json', '.toml', '.yml', '.yaml', '.conf']
+	return ext in ['.v', '.json', '.toml', '.yml', '.yaml', '.conf', '.pem', '.crt', '.cer', '.csr',
+		'.der']
+}
+
+// max_cert_input_bytes caps X.509/PEM/DER certificate input bytes (256 KiB).
+pub const max_cert_input_bytes = 256 * 1024
+
+// max_der_depth caps recursive ASN.1 DER container depth to prevent stack exhaustion.
+pub const max_der_depth = 32
+
+const max_pem_blocks = 16
+const max_der_oids = 128
+const max_oid_arcs = 32
+
+struct OidRule {
+	oid            string
+	primitive      string
+	classification Classification
+	nist_reference string
+	recommendation string
+	v_snippet      string
+}
+
+const classical_oid_rules = [
+	OidRule{
+		oid:            '1.2.840.113549.1.1.1'
+		primitive:      'RSA (rsaEncryption)'
+		classification: .quantum_vulnerable
+		nist_reference: 'NIST IR 8547'
+		recommendation: 'Replace RSA certificate keys with ML-DSA-65 or SLH-DSA (FIPS 204/205).'
+		v_snippet:      'import vpqc.mldsa; sk := mldsa.generate(.ml_dsa_65)!'
+	},
+	OidRule{
+		oid:            '1.2.840.113549.1.1.10'
+		primitive:      'RSA-PSS'
+		classification: .quantum_vulnerable
+		nist_reference: 'NIST IR 8547'
+		recommendation: 'Migrate RSA-PSS signatures to ML-DSA-65 (FIPS 204) or SLH-DSA.'
+		v_snippet:      'import vpqc.mldsa; sk := mldsa.generate(.ml_dsa_65)!'
+	},
+	OidRule{
+		oid:            '1.2.840.113549.1.1.11'
+		primitive:      'RSA (sha256WithRSAEncryption)'
+		classification: .quantum_vulnerable
+		nist_reference: 'NIST IR 8547'
+		recommendation: 'Replace RSA certificate signatures with ML-DSA-65 (FIPS 204).'
+		v_snippet:      'import vpqc.mldsa; sk := mldsa.generate(.ml_dsa_65)!'
+	},
+	OidRule{
+		oid:            '1.2.840.113549.1.1.12'
+		primitive:      'RSA (sha384WithRSAEncryption)'
+		classification: .quantum_vulnerable
+		nist_reference: 'NIST IR 8547'
+		recommendation: 'Replace RSA certificate signatures with ML-DSA-65 or ML-DSA-87.'
+		v_snippet:      'import vpqc.mldsa; sk := mldsa.generate(.ml_dsa_87)!'
+	},
+	OidRule{
+		oid:            '1.2.840.113549.1.1.13'
+		primitive:      'RSA (sha512WithRSAEncryption)'
+		classification: .quantum_vulnerable
+		nist_reference: 'NIST IR 8547'
+		recommendation: 'Replace RSA certificate signatures with ML-DSA-87 (FIPS 204).'
+		v_snippet:      'import vpqc.mldsa; sk := mldsa.generate(.ml_dsa_87)!'
+	},
+	OidRule{
+		oid:            '1.2.840.113549.1.1.5'
+		primitive:      'RSA-SHA1 (sha1WithRSAEncryption)'
+		classification: .quantum_vulnerable
+		nist_reference: 'NIST IR 8547'
+		recommendation: 'Immediately retire SHA-1/RSA certificates and migrate to ML-DSA-65.'
+		v_snippet:      'import vpqc.mldsa; sk := mldsa.generate(.ml_dsa_65)!'
+	},
+	OidRule{
+		oid:            '1.2.840.113549.1.1.4'
+		primitive:      'RSA-MD5 (md5WithRSAEncryption)'
+		classification: .quantum_vulnerable
+		nist_reference: 'NIST IR 8547'
+		recommendation: 'Immediately retire MD5/RSA certificates and migrate to ML-DSA-65.'
+		v_snippet:      'import vpqc.mldsa; sk := mldsa.generate(.ml_dsa_65)!'
+	},
+	OidRule{
+		oid:            '1.2.840.10045.2.1'
+		primitive:      'ECDSA/ECDH (ecPublicKey)'
+		classification: .quantum_vulnerable
+		nist_reference: 'NIST IR 8547'
+		recommendation: 'Migrate ECDSA certificate keys to ML-DSA-65 and ECDH to X25519MLKEM768.'
+		v_snippet:      'import vpqc.mldsa; sk := mldsa.generate(.ml_dsa_65)!'
+	},
+	OidRule{
+		oid:            '1.2.840.10045.3.1.7'
+		primitive:      'ECDSA P-256 (prime256v1)'
+		classification: .quantum_vulnerable
+		nist_reference: 'NIST IR 8547'
+		recommendation: 'Migrate P-256 certificate keys to ML-DSA-65 (FIPS 204).'
+		v_snippet:      'import vpqc.mldsa; sk := mldsa.generate(.ml_dsa_65)!'
+	},
+	OidRule{
+		oid:            '1.3.132.0.34'
+		primitive:      'ECDSA P-384 (secp384r1)'
+		classification: .quantum_vulnerable
+		nist_reference: 'NIST IR 8547'
+		recommendation: 'Migrate P-384 certificate keys to ML-DSA-65 or ML-DSA-87.'
+		v_snippet:      'import vpqc.mldsa; sk := mldsa.generate(.ml_dsa_87)!'
+	},
+	OidRule{
+		oid:            '1.3.132.0.35'
+		primitive:      'ECDSA P-521 (secp521r1)'
+		classification: .quantum_vulnerable
+		nist_reference: 'NIST IR 8547'
+		recommendation: 'Migrate P-521 certificate keys to ML-DSA-87 (FIPS 204).'
+		v_snippet:      'import vpqc.mldsa; sk := mldsa.generate(.ml_dsa_87)!'
+	},
+	OidRule{
+		oid:            '1.2.840.10045.4.3.2'
+		primitive:      'ECDSA (ecdsa-with-SHA256)'
+		classification: .quantum_vulnerable
+		nist_reference: 'NIST IR 8547'
+		recommendation: 'Migrate ECDSA signatures to ML-DSA-65 (FIPS 204).'
+		v_snippet:      'import vpqc.mldsa; sk := mldsa.generate(.ml_dsa_65)!'
+	},
+	OidRule{
+		oid:            '1.2.840.10045.4.3.3'
+		primitive:      'ECDSA (ecdsa-with-SHA384)'
+		classification: .quantum_vulnerable
+		nist_reference: 'NIST IR 8547'
+		recommendation: 'Migrate ECDSA signatures to ML-DSA-87 (FIPS 204).'
+		v_snippet:      'import vpqc.mldsa; sk := mldsa.generate(.ml_dsa_87)!'
+	},
+	OidRule{
+		oid:            '1.2.840.10045.4.3.4'
+		primitive:      'ECDSA (ecdsa-with-SHA512)'
+		classification: .quantum_vulnerable
+		nist_reference: 'NIST IR 8547'
+		recommendation: 'Migrate ECDSA signatures to ML-DSA-87 (FIPS 204).'
+		v_snippet:      'import vpqc.mldsa; sk := mldsa.generate(.ml_dsa_87)!'
+	},
+	OidRule{
+		oid:            '1.2.840.10045.4.1'
+		primitive:      'ECDSA-SHA1 (ecdsa-with-SHA1)'
+		classification: .quantum_vulnerable
+		nist_reference: 'NIST IR 8547'
+		recommendation: 'Immediately retire ECDSA-SHA1 and migrate to ML-DSA-65.'
+		v_snippet:      'import vpqc.mldsa; sk := mldsa.generate(.ml_dsa_65)!'
+	},
+	OidRule{
+		oid:            '1.3.101.110'
+		primitive:      'X25519'
+		classification: .quantum_vulnerable
+		nist_reference: 'NIST IR 8547 / NIST SP 800-227'
+		recommendation: 'Upgrade standalone X25519 keys to X25519MLKEM768 or ML-KEM-768.'
+		v_snippet:      'import vpqc.hybrid; ek, dk := hybrid.keygen()!'
+	},
+	OidRule{
+		oid:            '1.3.101.111'
+		primitive:      'X448'
+		classification: .quantum_vulnerable
+		nist_reference: 'NIST IR 8547 / NIST SP 800-227'
+		recommendation: 'Upgrade standalone X448 keys to ML-KEM-1024 or X25519MLKEM768.'
+		v_snippet:      'import vpqc.mlkem; ek, dk := mlkem.keygen(.ml_kem_1024)!'
+	},
+	OidRule{
+		oid:            '1.3.101.112'
+		primitive:      'Ed25519'
+		classification: .quantum_vulnerable
+		nist_reference: 'NIST IR 8547'
+		recommendation: 'Migrate Ed25519 certificate keys to ML-DSA-44/65 or hybrid Ed25519+ML-DSA-65.'
+		v_snippet:      'import vpqc.hybrid; sk := hybrid.generate_sig_keypair()!'
+	},
+	OidRule{
+		oid:            '1.3.101.113'
+		primitive:      'Ed448'
+		classification: .quantum_vulnerable
+		nist_reference: 'NIST IR 8547'
+		recommendation: 'Migrate Ed448 certificate keys to ML-DSA-87 (FIPS 204).'
+		v_snippet:      'import vpqc.mldsa; sk := mldsa.generate(.ml_dsa_87)!'
+	},
+	OidRule{
+		oid:            '1.2.840.10040.4.1'
+		primitive:      'DSA (id-dsa)'
+		classification: .quantum_vulnerable
+		nist_reference: 'NIST IR 8547'
+		recommendation: 'Replace DSA with ML-DSA-65 (FIPS 204).'
+		v_snippet:      'import vpqc.mldsa; sk := mldsa.generate(.ml_dsa_65)!'
+	},
+	OidRule{
+		oid:            '1.3.14.3.2.26'
+		primitive:      'SHA-1 (id-sha1)'
+		classification: .quantum_weakened
+		nist_reference: 'NIST IR 8547'
+		recommendation: 'Discontinue SHA-1 and migrate to SHA-256 / SHA3-256.'
+		v_snippet:      'import crypto.sha3 // digest := sha3.sum256(data)'
+	},
+	OidRule{
+		oid:            '1.2.840.113549.2.5'
+		primitive:      'MD5'
+		classification: .quantum_weakened
+		nist_reference: 'NIST IR 8547'
+		recommendation: 'Discontinue MD5 and migrate to SHA-256 / SHA3-256.'
+		v_snippet:      'import crypto.sha3 // digest := sha3.sum256(data)'
+	},
+]
+
+// classify_oid classifies an ASN.1 dotted OID string per NIST IR 8547 and FIPS 203/204/205.
+pub fn classify_oid(oid string) ?AlgorithmAssessment {
+	trimmed := oid.trim_space()
+	if info := codec.lookup_oid(trimmed) {
+		nist_ref, v_snip := match info.algorithm {
+			.ml_kem_512, .ml_kem_768, .ml_kem_1024 {
+				'FIPS 203 / NIST SP 800-227', 'import vpqc.mlkem // ${info.name} (${info.oid})'
+			}
+			.ml_dsa_44, .ml_dsa_65, .ml_dsa_87 {
+				'FIPS 204', 'import vpqc.mldsa // ${info.name} (${info.oid})'
+			}
+			else {
+				'FIPS 205', 'import vpqc.slhdsa // ${info.name} (${info.oid})'
+			}
+		}
+		return AlgorithmAssessment{
+			primitive:      '${info.name} (${info.oid})'
+			classification: .pqc_standardized
+			nist_reference: nist_ref
+			recommendation: 'Quantum-ready NIST standardized PQC OID (${info.name}).'
+			v_snippet:      v_snip
+		}
+	}
+	for rule in classical_oid_rules {
+		if rule.oid == trimmed {
+			return AlgorithmAssessment{
+				primitive:      rule.primitive
+				classification: rule.classification
+				nist_reference: rule.nist_reference
+				recommendation: rule.recommendation
+				v_snippet:      rule.v_snippet
+			}
+		}
+	}
+	return none
+}
+
+fn decode_der_oid(val []u8) !string {
+	if val.len == 0 || val.len > 64 {
+		return error('migration: invalid DER OID length ${val.len}')
+	}
+	mut arcs := []u64{cap: 16}
+	mut pos := 0
+	// First subidentifier encodes arc0 * 40 + arc1.
+	mut first := u64(0)
+	mut steps := 0
+	for pos < val.len {
+		b := val[pos]
+		pos++
+		steps++
+		if steps > 9 || first > (max_u64 >> 7) {
+			return error('migration: DER OID subidentifier overflow')
+		}
+		first = (first << 7) | u64(b & 0x7f)
+		if (b & 0x80) == 0 {
+			break
+		}
+		if pos == val.len {
+			return error('migration: truncated DER OID subidentifier')
+		}
+	}
+	if first < 40 {
+		arcs << 0
+		arcs << first
+	} else if first < 80 {
+		arcs << 1
+		arcs << first - 40
+	} else {
+		arcs << 2
+		arcs << first - 80
+	}
+
+	for pos < val.len {
+		if arcs.len >= max_oid_arcs {
+			return error('migration: DER OID exceeds maximum ${max_oid_arcs} arcs')
+		}
+		mut v := u64(0)
+		mut sub_steps := 0
+		for {
+			if pos >= val.len {
+				return error('migration: truncated DER OID arc')
+			}
+			b := val[pos]
+			pos++
+			sub_steps++
+			if sub_steps > 9 || v > (max_u64 >> 7) {
+				return error('migration: DER OID arc overflow')
+			}
+			if sub_steps == 1 && b == 0x80 {
+				return error('migration: non-canonical DER OID leading zero byte')
+			}
+			v = (v << 7) | u64(b & 0x7f)
+			if (b & 0x80) == 0 {
+				break
+			}
+		}
+		arcs << v
+	}
+
+	mut parts := []string{cap: arcs.len}
+	for a in arcs {
+		parts << a.str()
+	}
+	return parts.join('.')
+}
+
+fn parse_der_tlv_oids(data []u8, depth int, mut oids []string) ! {
+	if depth > max_der_depth {
+		return error('migration: ASN.1 DER nesting depth exceeds ${max_der_depth}')
+	}
+	mut pos := 0
+	for pos < data.len {
+		if oids.len >= max_der_oids {
+			return
+		}
+		tag := data[pos]
+		pos++
+		// Reject high-tag-number form unless bounded cleanly.
+		if (tag & 0x1f) == 0x1f {
+			mut tag_bytes := 0
+			for {
+				if pos >= data.len || tag_bytes > 4 {
+					return error('migration: malformed high-form DER tag')
+				}
+				tb := data[pos]
+				pos++
+				tag_bytes++
+				if (tb & 0x80) == 0 {
+					break
+				}
+			}
+		}
+		if pos >= data.len {
+			return error('migration: truncated DER length')
+		}
+		len_byte := data[pos]
+		pos++
+		if len_byte == 0x80 {
+			return error('migration: indefinite DER length is forbidden')
+		}
+		mut val_len := 0
+		if (len_byte & 0x80) == 0 {
+			val_len = int(len_byte)
+		} else {
+			num_bytes := int(len_byte & 0x7f)
+			if num_bytes == 0 || num_bytes > 4 || pos + num_bytes > data.len {
+				return error('migration: invalid DER multi-byte length')
+			}
+			mut acc := u64(0)
+			for _ in 0 .. num_bytes {
+				acc = (acc << 8) | u64(data[pos])
+				pos++
+			}
+			if acc > u64(data.len - pos) {
+				return error('migration: DER length exceeds remaining input')
+			}
+			val_len = int(acc)
+		}
+		if pos + val_len > data.len {
+			return error('migration: DER value truncated')
+		}
+		val := data[pos..pos + val_len]
+		pos += val_len
+
+		if tag == 0x06 {
+			oid := decode_der_oid(val)!
+			oids << oid
+		} else if (tag & 0x20) != 0 {
+			parse_der_tlv_oids(val, depth + 1, mut oids)!
+		}
+	}
+}
+
+// scan_der_certificate safely parses bounded ASN.1 DER X.509/CSR/SPKI structures and
+// classifies discovered algorithm OIDs under NIST IR 8547 and FIPS 203/204/205.
+pub fn scan_der_certificate(source_path string, der []u8) ![]Finding {
+	if der.len == 0 || der.len > max_cert_input_bytes {
+		return error('migration: DER input size ${der.len} out of bounds [1, ${max_cert_input_bytes}]')
+	}
+	mut oids := []string{}
+	parse_der_tlv_oids(der, 0, mut oids)!
+
+	mut seen := map[string]bool{}
+	mut findings := []Finding{}
+	for oid in oids {
+		if oid in seen {
+			continue
+		}
+		seen[oid] = true
+		if assessment := classify_oid(oid) {
+			findings << Finding{
+				source:         source_path
+				line:           1
+				primitive:      assessment.primitive
+				classification: assessment.classification.label()
+				nist_reference: assessment.nist_reference
+				recommendation: assessment.recommendation
+				v_snippet:      assessment.v_snippet
+			}
+		}
+	}
+	return findings
+}
+
+// scan_x509_pem parses bounded PEM-armored X.509 certificates, CSRs, and public/private
+// key blocks, extracting and classifying ASN.1 DER algorithm OIDs per NIST IR 8547.
+pub fn scan_x509_pem(source_path string, pem_text string) ![]Finding {
+	if pem_text.len == 0 || pem_text.len > max_cert_input_bytes {
+		return error('migration: PEM input size ${pem_text.len} out of bounds [1, ${max_cert_input_bytes}]')
+	}
+	lines := pem_text.replace('\r\n', '\n').split('\n')
+	mut findings := []Finding{}
+	mut seen := map[string]bool{}
+	mut blocks := 0
+	mut in_block := false
+	mut block_label := ''
+	mut start_line := 1
+	mut b64_buf := strings.new_builder(1024)
+
+	for i, raw in lines {
+		line := raw.trim_space()
+		if line.len == 0 {
+			continue
+		}
+		if !in_block {
+			if line.starts_with('-----BEGIN ') && line.ends_with('-----') {
+				blocks++
+				if blocks > max_pem_blocks {
+					return error('migration: PEM block count exceeds ${max_pem_blocks}')
+				}
+				block_label = line[11..line.len - 5]
+				start_line = i + 1
+				in_block = true
+				b64_buf = strings.new_builder(1024)
+			}
+		} else {
+			if line.starts_with('-----END ') && line.ends_with('-----') {
+				end_label := line[9..line.len - 5]
+				if end_label != block_label {
+					return error('migration: mismatched PEM END label `${end_label}` vs `${block_label}`')
+				}
+				der := base64.decode(b64_buf.str())
+				if der.len == 0 {
+					return error('migration: empty decoded PEM block at line ${start_line}')
+				}
+				block_findings := scan_der_certificate(source_path, der)!
+				for f in block_findings {
+					key := '${start_line}:${f.primitive}'
+					if key in seen {
+						continue
+					}
+					seen[key] = true
+					findings << Finding{
+						source:         source_path
+						line:           start_line
+						primitive:      f.primitive
+						classification: f.classification
+						nist_reference: f.nist_reference
+						recommendation: f.recommendation
+						v_snippet:      f.v_snippet
+					}
+				}
+				in_block = false
+			} else if line.starts_with('-----BEGIN ') {
+				return error('migration: nested PEM BEGIN header at line ${i + 1}')
+			} else {
+				b64_buf.write_string(line)
+			}
+		}
+	}
+	if in_block {
+		return error('migration: unterminated PEM block starting at line ${start_line}')
+	}
+	if blocks == 0 {
+		return error('migration: no PEM blocks found')
+	}
+	return findings
 }
 
 struct InventoryReportDto {

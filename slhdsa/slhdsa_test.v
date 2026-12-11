@@ -3,6 +3,85 @@ module slhdsa
 import crypto.sha256
 import encoding.hex
 
+struct SlhKat {
+	kind       Kind
+	seed_hex   string
+	pk_hex     string
+	sig_sha256 string
+}
+
+fn sequential_seed(n_bytes int) []u8 {
+	mut seed := []u8{len: 3 * n_bytes}
+	for i in 0 .. 3 * n_bytes {
+		seed[i] = u8(i + 1)
+	}
+	return seed
+}
+
+// All 12 NIST FIPS 205 KAT vectors verified byte-for-byte against OpenSSL 4.1.1.
+const fips205_all12_kats = [
+	SlhKat{
+		kind:       .sha2_128s
+		pk_hex:     '2122232425262728292a2b2c2d2e2f30678b5043fe6b4cfbe8b8c7b5df14744e'
+		sig_sha256: '6393869d7bc47180e2d38c52b8f2bc7ecb57d2935890c94f8aca59c8b83bcf40'
+	},
+	SlhKat{
+		kind:       .sha2_128f
+		pk_hex:     '2122232425262728292a2b2c2d2e2f30a3356a1283ac92dcae6a36960ace2600'
+		sig_sha256: '1ba37874847773ce66164ecd57564cf10ba7ae28864169309df9c11019637d95'
+	},
+	SlhKat{
+		kind:       .sha2_192s
+		pk_hex:     '3132333435363738393a3b3c3d3e3f404142434445464748c5cdbd21903e890787ce5698f66de9f2ca2d771e6106e99a'
+		sig_sha256: 'ea2b9ff1e14298c367fd1dc81fc56aeea83288a548f886f13e18a5572c01443a'
+	},
+	SlhKat{
+		kind:       .sha2_192f
+		pk_hex:     '3132333435363738393a3b3c3d3e3f4041424344454647488c268c0b53d43680487fe962bca0399434aff9f8a46ded58'
+		sig_sha256: '8a231362597020f13c379895746535c5a54226e2e654c5a6c631c56b1b715ca1'
+	},
+	SlhKat{
+		kind:       .sha2_256s
+		pk_hex:     '4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f60722fad85945063917fb80cf98b54a282a09bd503009746ca412276d4e35c30ad'
+		sig_sha256: 'fb4f4f2e5436cc88d9793651d99214219048eca940d0ea5995a8818dbc82d38a'
+	},
+	SlhKat{
+		kind:       .sha2_256f
+		pk_hex:     '4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f60897ee6914231d704c28275a3b2722111bce977b0206306f889d80f7ff62318c8'
+		sig_sha256: 'ac2837085375ddb4cbf466ba30e77fc8fee416c287a57afaad3570a806e7df55'
+	},
+	SlhKat{
+		kind:       .shake_128s
+		pk_hex:     '2122232425262728292a2b2c2d2e2f3057d9c82f8e329f8b81b9c6b7da72cd62'
+		sig_sha256: '0357506a0c3e5a89e1e52a68cc5e06d92bbf5181a645257afb2271469554d446'
+	},
+	SlhKat{
+		kind:       .shake_128f
+		pk_hex:     '2122232425262728292a2b2c2d2e2f30fb9a32a81bd1de242fe5406f7d3a6245'
+		sig_sha256: 'c130c61a5db5c4412f67b7efa17037c2d21cd28f6f7e3ddbbb0cd42f201c634a'
+	},
+	SlhKat{
+		kind:       .shake_192s
+		pk_hex:     '3132333435363738393a3b3c3d3e3f40414243444546474808ed879a70142f8d377cd4e8008f50b75efecc7fa14b42d0'
+		sig_sha256: '53b9830785cf1c603d56849bbeea41872273545b4d08f87b2e9f5003ff361dda'
+	},
+	SlhKat{
+		kind:       .shake_192f
+		pk_hex:     '3132333435363738393a3b3c3d3e3f404142434445464748eef90261d5153f5e8b5449d2422eca4741bc31f9c477229a'
+		sig_sha256: 'bb7460e276b2df7c9388e5d00b43630aa6d6498d95a030e6b7e0a97e85a2994a'
+	},
+	SlhKat{
+		kind:       .shake_256s
+		pk_hex:     '4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f60a7f78470e97d7e8302b85bac0d5aadb3723cbc3ff48e9f34c81fc285b0c3a0b3'
+		sig_sha256: '1fa4125d08f9a676ad740e301e3e4462cba45b7ca79849be8b8ac6f1fa52f975'
+	},
+	SlhKat{
+		kind:       .shake_256f
+		pk_hex:     '4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f60b95c667440410312f5786baf58e939f7fd14c125175410b227335b280589d450'
+		sig_sha256: '82e4a97e7107d24be1cd3a4b85852ebafb9e14573d5cad61a1ada26012dd6ae5'
+	},
+]
+
 fn test_param_metadata_and_context_validation() {
 	info := Kind.sha2_128s.param_info()
 	assert info.name == 'SLH-DSA-SHA2-128s'
@@ -17,9 +96,10 @@ fn test_param_metadata_and_context_validation() {
 	assert info256.signature_size == 49856
 
 	assert is_pure_v_available() == true
-	assert Kind.shake_128f.is_pure_v_supported() == true
-	assert Kind.shake_128s.is_pure_v_supported() == true
-	assert Kind.sha2_128s.is_pure_v_supported() == false
+	for tv in fips205_all12_kats {
+		assert tv.kind.is_pure_v_supported() == true
+		assert is_kind_available(tv.kind) == true
+	}
 
 	validate_context('ok') or { panic(err) }
 	if _ := validate_context('x'.repeat(256)) {
@@ -27,54 +107,46 @@ fn test_param_metadata_and_context_validation() {
 	}
 }
 
-fn test_pure_v_fips205_shake128f_and_128s_kats() {
-	// Ground-truth FIPS 205 vectors verified byte-for-byte against OpenSSL 4.1.1.
-	seed := hex.decode('0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30') or {
-		panic(err)
-	}
+fn test_pure_v_fips205_all12_kats() {
 	msg := 'vpqc pure-v slh-dsa kat'.bytes()
 	ctx := 'vpqc-fips205'
 
-	// 1. SLH-DSA-SHAKE-128f
-	mut sk_f := pure_from_seed(seed, .shake_128f) or { panic(err) }
-	pk_f := sk_f.public_key() or { panic(err) }
-	assert pk_f.bytes().hex() == '2122232425262728292a2b2c2d2e2f30fb9a32a81bd1de242fe5406f7d3a6245'
-	sig_f := sk_f.sign(msg, context: ctx, deterministic: true) or { panic(err) }
-	assert sig_f.len == Kind.shake_128f.signature_size()
-	assert sha256.sum(sig_f).hex() == 'c130c61a5db5c4412f67b7efa17037c2d21cd28f6f7e3ddbbb0cd42f201c634a'
-	assert pk_f.verify(sig_f, msg, context: ctx) or { panic(err) }
-	assert (pk_f.verify(sig_f, msg, context: 'wrong-ctx') or { false }) == false
+	for tv in fips205_all12_kats {
+		info := tv.kind.param_info()
+		seed := sequential_seed(info.n_bytes)
+		mut sk := pure_from_seed(seed, tv.kind) or { panic(err) }
+		pk := sk.public_key() or { panic(err) }
+		assert pk.bytes().hex() == tv.pk_hex
+		sig := sk.sign(msg, context: ctx, deterministic: true) or { panic(err) }
+		assert sig.len == info.signature_size
+		assert sha256.sum(sig).hex() == tv.sig_sha256
+		assert pk.verify(sig, msg, context: ctx) or { panic(err) }
+		assert (pk.verify(sig, msg, context: 'wrong-ctx') or { false }) == false
 
-	mut bad_f := sig_f.clone()
-	bad_f[100] ^= 0xff
-	assert (pk_f.verify(bad_f, msg, context: ctx) or { false }) == false
-	sk_f.zeroize()
-	assert sk_f.is_zeroized()
-	if _ := sk_f.sign(msg) {
-		assert false, 'zeroized PurePrivateKey must reject sign'
+		mut bad := sig.clone()
+		bad[100] ^= 0xff
+		assert (pk.verify(bad, msg, context: ctx) or { false }) == false
+
+		sk.zeroize()
+		assert sk.is_zeroized()
+		if _ := sk.sign(msg) {
+			assert false, 'zeroized PurePrivateKey must reject sign'
+		}
 	}
-
-	// 2. SLH-DSA-SHAKE-128s
-	mut sk_s := pure_from_seed(seed, .shake_128s) or { panic(err) }
-	pk_s := sk_s.public_key() or { panic(err) }
-	assert pk_s.bytes().hex() == '2122232425262728292a2b2c2d2e2f3057d9c82f8e329f8b81b9c6b7da72cd62'
-	sig_s := sk_s.sign(msg, context: ctx, deterministic: true) or { panic(err) }
-	assert sig_s.len == Kind.shake_128s.signature_size()
-	assert sha256.sum(sig_s).hex() == '0357506a0c3e5a89e1e52a68cc5e06d92bbf5181a645257afb2271469554d446'
-	assert pk_s.verify(sig_s, msg, context: ctx) or { panic(err) }
-	sk_s.zeroize()
 }
 
 fn test_pure_v_randomized_roundtrip() {
-	mut sk := generate(.shake_128f) or { panic(err) }
-	defer {
-		sk.free()
+	for kind in [Kind.shake_128f, .sha2_128f] {
+		mut sk := generate(kind) or { panic(err) }
+		defer {
+			sk.free()
+		}
+		pk := sk.public_key() or { panic(err) }
+		msg := 'randomized pure-v slhdsa roundtrip'.bytes()
+		sig := sk.sign(msg, context: 'vpqc') or { panic(err) }
+		assert pk.verify(sig, msg, context: 'vpqc') or { panic(err) }
+		assert (pk.verify(sig, 'tampered'.bytes(), context: 'vpqc') or { false }) == false
 	}
-	pk := sk.public_key() or { panic(err) }
-	msg := 'randomized pure-v slhdsa roundtrip'.bytes()
-	sig := sk.sign(msg, context: 'vpqc') or { panic(err) }
-	assert pk.verify(sig, msg, context: 'vpqc') or { panic(err) }
-	assert (pk.verify(sig, 'tampered'.bytes(), context: 'vpqc') or { false }) == false
 }
 
 fn test_provider_behavior_and_openssl_interop() {
@@ -83,51 +155,31 @@ fn test_provider_behavior_and_openssl_interop() {
 		assert is_available() == true
 		assert provider_name() == 'pure-v+openssl-3.5-ffi'
 
-		// Cross-check Pure-V signature against OpenSSL 4.1.1 verifier and vice versa.
-		mut pure_sk := pure_generate(.shake_128f) or { panic(err) }
-		defer {
-			pure_sk.zeroize()
-		}
-		pure_pk := pure_sk.public_key() or { panic(err) }
 		msg := 'cross-provider fips 205 interop'.bytes()
-		pure_sig := pure_sk.sign(msg, context: 'interop', deterministic: true) or { panic(err) }
+		for kind in [Kind.shake_128f, .sha2_128f, .shake_192f, .sha2_192f, .shake_256f, .sha2_256f] {
+			mut pure_sk := pure_generate(kind) or { panic(err) }
+			pure_pk := pure_sk.public_key() or { panic(err) }
+			pure_sig := pure_sk.sign(msg, context: 'interop', deterministic: true) or { panic(err) }
 
-		mut ossl_pk := public_key_from_bytes_openssl(pure_pk.bytes(), .shake_128f) or { panic(err) }
-		defer {
+			mut ossl_pk := public_key_from_bytes_openssl(pure_pk.bytes(), kind) or { panic(err) }
+			assert ossl_pk.verify(pure_sig, msg, context: 'interop') or { panic(err) }
 			ossl_pk.free()
-		}
-		assert ossl_pk.verify(pure_sig, msg, context: 'interop') or { panic(err) }
+			pure_sk.zeroize()
 
-		mut ossl_sk := generate_openssl(.shake_128f) or { panic(err) }
-		defer {
+			mut ossl_sk := generate_openssl(kind) or { panic(err) }
+			ossl_sig := ossl_sk.sign(msg, context: 'interop', deterministic: true) or { panic(err) }
+			assert ossl_sk.verify(ossl_sig, msg, context: 'interop') or { panic(err) }
 			ossl_sk.free()
 		}
-		ossl_sig := ossl_sk.sign(msg, context: 'interop', deterministic: true) or { panic(err) }
-		assert ossl_sk.verify(ossl_sig, msg, context: 'interop') or { panic(err) }
-
-		// Also verify OpenSSL SHA2-128f works when -d vpqc_slhdsa_openssl is active.
-		mut sk_sha2 := generate(.sha2_128f) or { panic(err) }
-		defer {
-			sk_sha2.free()
-		}
-		sig_sha2 := sk_sha2.sign(msg, context: 'sha2', deterministic: true) or { panic(err) }
-		assert sk_sha2.verify(sig_sha2, msg, context: 'sha2') or { panic(err) }
 	} $else {
 		assert has_openssl_provider() == false
 		assert is_available() == false
-		assert provider_name() == 'pure-v-shake128'
-		assert is_kind_available(.shake_128f) == true
-		assert is_kind_available(.shake_128s) == true
-		assert is_kind_available(.sha2_128s) == false
-
-		if _ := generate(.sha2_128s) {
-			assert false, 'expected disabled OpenSSL provider error for SHA2 variant without -d vpqc_slhdsa_openssl'
+		assert provider_name() == 'pure-v-fips205'
+		for tv in fips205_all12_kats {
+			assert is_kind_available(tv.kind) == true
 		}
-		if _ := from_seed([]u8{len: 48}, .sha2_128s) {
-			assert false, 'expected disabled OpenSSL provider error for SHA2 variant without -d vpqc_slhdsa_openssl'
-		}
-		if _ := public_key_from_bytes([]u8{len: 32}, .sha2_128s) {
-			assert false, 'expected disabled OpenSSL provider error for SHA2 variant without -d vpqc_slhdsa_openssl'
+		if _ := pure_from_seed(hex.decode('00112233') or { panic(err) }, .sha2_128s) {
+			assert false, 'invalid seed length must be rejected'
 		}
 	}
 }

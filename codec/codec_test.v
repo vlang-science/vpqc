@@ -20,6 +20,18 @@ fn test_oid_catalog_and_lookups() {
 	assert info_slh.public_key_size == 32
 	assert info_slh.private_key_size == 64
 
+	// Verify all 12 official NIST FIPS 205 OIDs (.20 .. .31) are registered.
+	assert all_oids().len == 18
+	for sub in 20 .. 32 {
+		oid := '2.16.840.1.101.3.4.3.${sub}'
+		found := lookup_oid(oid) or { panic('missing FIPS 205 OID ${oid}') }
+		assert found.name.starts_with('SLH-DSA-')
+	}
+	sha2_256f := lookup_name('SLH-DSA-SHA2-256f') or { panic('expected SLH-DSA-SHA2-256f') }
+	assert sha2_256f.oid == '2.16.840.1.101.3.4.3.25'
+	assert sha2_256f.public_key_size == 64
+	assert sha2_256f.private_key_size == 128
+
 	assert lookup_oid('1.2.3.4.9999') == none
 	assert lookup_name('UNKNOWN-ALG') == none
 }

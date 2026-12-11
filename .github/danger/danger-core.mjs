@@ -9,6 +9,7 @@ export const VPQC_DANGER_CONFIG = {
 		'docs',
 		'envelope',
 		'examples',
+		'hpke',
 		'hybrid',
 		'migration',
 		'mldsa',

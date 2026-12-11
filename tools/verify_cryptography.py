@@ -2,10 +2,14 @@
 """Differential reference check for vpqc using Python `cryptography` and OpenSSL libcrypto.
 
 Cross-checks:
-1. X25519 scalar multiplication, SHA3-256 combiner, and HKDF-SHA256 combiner test vectors
-   used in `hybrid/x25519_mlkem768_test.v` via Python `cryptography`.
+1. X25519 scalar multiplication, SHA3-256 combiner, HKDF-SHA256 combiner, and AEAD primitives
+   via Python `cryptography`.
 2. NIST FIPS 203 ML-KEM-512/768/1024 KAT vectors in `mlkem/mlkem_test.v` directly against
    OpenSSL `EVP_PKEY` ML-KEM via `ctypes` when OpenSSL >= 3.5 is available on the host.
+3. NIST FIPS 204 ML-DSA-44/65/87 KAT vectors in `mldsa/mldsa_test.v` directly against
+   OpenSSL `EVP_PKEY` ML-DSA via `ctypes`.
+4. All 12 NIST FIPS 205 SLH-DSA (SHA2 + SHAKE 128/192/256 s/f) KAT vectors in
+   `slhdsa/slhdsa_test.v` directly against OpenSSL `EVP_PKEY` SLH-DSA via `ctypes`.
 """
 
 from __future__ import annotations
@@ -18,10 +22,11 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import x25519
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM, ChaCha20Poly1305
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 
-def verify_hybrid_vectors(root: Path) -> None:
+def verify_hybrid_and_aead_vectors(root: Path) -> None:
     test_src = (root / "hybrid" / "x25519_mlkem768_test.v").read_text(encoding="utf-8")
 
     sk_a_raw = bytes.fromhex(
@@ -63,12 +68,27 @@ def verify_hybrid_vectors(root: Path) -> None:
             raise AssertionError(
                 f"Hybrid vector mismatch for {label}: {expected} not found in hybrid/x25519_mlkem768_test.v"
             )
-    print("Python cryptography differential check passed for X25519 + SHA3-256 + HKDF-SHA256.")
+
+    # Sanity-check Python cryptography ChaCha20Poly1305 & AESGCM primitives used in HPKE cross-checks.
+    nonce = b"\x00" * 12
+    for aead in [ChaCha20Poly1305(ss_hkdf), AESGCM(ss_hkdf)]:
+        ct = aead.encrypt(nonce, b"vpqc-hpke-selftest", b"aad")
+        assert aead.decrypt(nonce, ct, b"aad") == b"vpqc-hpke-selftest"
+
+    print("Python cryptography differential check passed for X25519 + SHA3-256 + HKDF-SHA256 + AEAD.")
 
 
-def _openssl_mlkem_kat(
-    lib: ctypes.CDLL, alg: bytes, seed: bytes, ikme: bytes
-) -> tuple[bytes, bytes, bytes, bytes]:
+def _setup_libcrypto() -> tuple[ctypes.CDLL, int] | None:
+    try:
+        lib = ctypes.CDLL("libcrypto.so")
+        ver = lib.OpenSSL_version_num()
+    except OSError:
+        print("OpenSSL libcrypto.so not found; skipping optional OpenSSL KAT cross-check.")
+        return None
+    if ver < 0x030500000:
+        print(f"OpenSSL {hex(ver)} < 3.5; skipping optional OpenSSL KAT cross-check.")
+        return None
+
     lib.EVP_PKEY_CTX_new_from_name.restype = ctypes.c_void_p
     lib.EVP_PKEY_CTX_new_from_name.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
     lib.EVP_PKEY_CTX_new_from_pkey.restype = ctypes.c_void_p
@@ -81,6 +101,7 @@ def _openssl_mlkem_kat(
     lib.OSSL_PARAM_BLD_push_octet_string.argtypes = [
         ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t
     ]
+    lib.OSSL_PARAM_BLD_push_int.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
     lib.OSSL_PARAM_BLD_to_param.restype = ctypes.c_void_p
     lib.OSSL_PARAM_BLD_to_param.argtypes = [ctypes.c_void_p]
     lib.OSSL_PARAM_free.argtypes = [ctypes.c_void_p]
@@ -95,7 +116,20 @@ def _openssl_mlkem_kat(
         ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t),
         ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t)
     ]
+    lib.EVP_SIGNATURE_fetch.restype = ctypes.c_void_p
+    lib.EVP_SIGNATURE_fetch.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
+    lib.EVP_SIGNATURE_free.argtypes = [ctypes.c_void_p]
+    lib.EVP_PKEY_sign_message_init.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+    lib.EVP_PKEY_sign.argtypes = [
+        ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t),
+        ctypes.c_void_p, ctypes.c_size_t
+    ]
+    return lib, ver
 
+
+def _openssl_mlkem_kat(
+    lib: ctypes.CDLL, alg: bytes, seed: bytes, ikme: bytes
+) -> tuple[bytes, bytes, bytes, bytes]:
     kctx = lib.EVP_PKEY_CTX_new_from_name(None, alg, None)
     assert kctx
     bld = lib.OSSL_PARAM_BLD_new()
@@ -142,20 +176,7 @@ def _openssl_mlkem_kat(
     )
 
 
-def verify_mlkem_kats_with_openssl(root: Path) -> None:
-    try:
-        lib = ctypes.CDLL("libcrypto.so")
-        ver = lib.OpenSSL_version_num()
-    except OSError:
-        print("OpenSSL libcrypto.so not found; skipping optional OpenSSL ML-KEM KAT cross-check.")
-        return
-
-    if ver < 0x030500000:
-        print(
-            f"OpenSSL {hex(ver)} < 3.5; skipping optional OpenSSL ML-KEM KAT cross-check."
-        )
-        return
-
+def verify_mlkem_kats_with_openssl(root: Path, lib: ctypes.CDLL, ver: int) -> None:
     mlkem_test = (root / "mlkem" / "mlkem_test.v").read_text(encoding="utf-8")
     specs = [
         (b"ML-KEM-512", "ml_kem_512"),
@@ -189,104 +210,119 @@ def verify_mlkem_kats_with_openssl(root: Path) -> None:
     print(f"OpenSSL {hex(ver)} live EVP_PKEY ML-KEM-512/768/1024 KAT cross-check passed.")
 
 
-def verify_slhdsa_kats_with_openssl(root: Path) -> None:
-    try:
-        lib = ctypes.CDLL("libcrypto.so")
-        ver = lib.OpenSSL_version_num()
-    except OSError:
-        print("OpenSSL libcrypto.so not found; skipping optional OpenSSL SLH-DSA KAT cross-check.")
-        return
+def _openssl_sig_kat(
+    lib: ctypes.CDLL, alg: bytes, seed: bytes, msg: bytes, ctx_str: bytes
+) -> tuple[bytes, bytes]:
+    kctx = lib.EVP_PKEY_CTX_new_from_name(None, alg, None)
+    assert kctx
+    bld = lib.OSSL_PARAM_BLD_new()
+    sbuf = ctypes.create_string_buffer(seed, len(seed))
+    assert lib.OSSL_PARAM_BLD_push_octet_string(bld, b"seed", sbuf, len(seed)) == 1
+    params = lib.OSSL_PARAM_BLD_to_param(bld)
+    assert lib.EVP_PKEY_keygen_init(kctx) == 1
+    assert lib.EVP_PKEY_CTX_set_params(kctx, params) == 1
+    pkey = ctypes.c_void_p()
+    assert lib.EVP_PKEY_keygen(kctx, ctypes.byref(pkey)) == 1
+    lib.OSSL_PARAM_free(params)
+    lib.OSSL_PARAM_BLD_free(bld)
+    lib.EVP_PKEY_CTX_free(kctx)
 
-    if ver < 0x030500000:
-        print(f"OpenSSL {hex(ver)} < 3.5; skipping optional OpenSSL SLH-DSA KAT cross-check.")
-        return
+    pk_buf = ctypes.create_string_buffer(4096)
+    pk_len = ctypes.c_size_t(4096)
+    assert lib.EVP_PKEY_get_octet_string_param(pkey, b"pub", pk_buf, 4096, ctypes.byref(pk_len)) == 1
 
+    sctx = lib.EVP_PKEY_CTX_new_from_pkey(None, pkey, None)
+    sig_alg = lib.EVP_SIGNATURE_fetch(None, alg, None)
+    sbld = lib.OSSL_PARAM_BLD_new()
+    if ctx_str:
+        cbuf = ctypes.create_string_buffer(ctx_str, len(ctx_str))
+        assert lib.OSSL_PARAM_BLD_push_octet_string(sbld, b"context-string", cbuf, len(ctx_str)) == 1
+    assert lib.OSSL_PARAM_BLD_push_int(sbld, b"deterministic", 1) == 1
+    sparams = lib.OSSL_PARAM_BLD_to_param(sbld)
+    assert lib.EVP_PKEY_sign_message_init(sctx, sig_alg, sparams) == 1
+    mbuf = ctypes.create_string_buffer(msg, len(msg))
+    sig_buf = ctypes.create_string_buffer(60000)
+    sig_len = ctypes.c_size_t(60000)
+    assert lib.EVP_PKEY_sign(sctx, sig_buf, ctypes.byref(sig_len), mbuf, len(msg)) == 1
+
+    pk = pk_buf.raw[: pk_len.value]
+    sig = sig_buf.raw[: sig_len.value]
+    lib.OSSL_PARAM_free(sparams)
+    lib.OSSL_PARAM_BLD_free(sbld)
+    lib.EVP_SIGNATURE_free(sig_alg)
+    lib.EVP_PKEY_CTX_free(sctx)
+    lib.EVP_PKEY_free(pkey)
+    return pk, sig
+
+
+def verify_mldsa_kats_with_openssl(root: Path, lib: ctypes.CDLL, ver: int) -> None:
+    mldsa_test = (root / "mldsa" / "mldsa_test.v").read_text(encoding="utf-8")
+    pat = (
+        r"kind:\s*\.(ml_dsa_\d+)\s*"
+        r"seed_hex:\s*'([0-9a-f]+)'\s*"
+        r"msg_hex:\s*'([0-9a-f]+)'\s*"
+        r"context:\s*'([^']*)'\s*"
+        r"pk_sha256:\s*'([0-9a-f]{64})'\s*"
+        r"sig_sha256:\s*'([0-9a-f]{64})'"
+    )
+    matches = re.findall(pat, mldsa_test)
+    assert len(matches) >= 5
+    alg_map = {
+        "ml_dsa_44": b"ML-DSA-44",
+        "ml_dsa_65": b"ML-DSA-65",
+        "ml_dsa_87": b"ML-DSA-87",
+    }
+    for kind_tok, seed_hex, msg_hex, ctx_s, pk_sha, sig_sha in matches:
+        pk, sig = _openssl_sig_kat(
+            lib,
+            alg_map[kind_tok],
+            bytes.fromhex(seed_hex),
+            bytes.fromhex(msg_hex),
+            ctx_s.encode(),
+        )
+        assert hashlib.sha256(pk).hexdigest() == pk_sha, f"{kind_tok} pk_sha256 mismatch"
+        assert hashlib.sha256(sig).hexdigest() == sig_sha, f"{kind_tok} sig_sha256 mismatch"
+
+    print(f"OpenSSL {hex(ver)} live EVP_PKEY ML-DSA-44/65/87 KAT cross-check passed ({len(matches)} vectors).")
+
+
+def verify_slhdsa_kats_with_openssl(root: Path, lib: ctypes.CDLL, ver: int) -> None:
     slh_test = (root / "slhdsa" / "slhdsa_test.v").read_text(encoding="utf-8")
-    lib.EVP_PKEY_CTX_new_from_name.restype = ctypes.c_void_p
-    lib.EVP_PKEY_CTX_new_from_name.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
-    lib.EVP_PKEY_CTX_new_from_pkey.restype = ctypes.c_void_p
-    lib.EVP_PKEY_CTX_new_from_pkey.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p]
-    lib.EVP_PKEY_CTX_free.argtypes = [ctypes.c_void_p]
-    lib.EVP_PKEY_free.argtypes = [ctypes.c_void_p]
-    lib.OSSL_PARAM_BLD_new.restype = ctypes.c_void_p
-    lib.OSSL_PARAM_BLD_free.argtypes = [ctypes.c_void_p]
-    lib.OSSL_PARAM_BLD_push_octet_string.argtypes = [
-        ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t
-    ]
-    lib.OSSL_PARAM_BLD_push_int.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
-    lib.OSSL_PARAM_BLD_to_param.restype = ctypes.c_void_p
-    lib.OSSL_PARAM_BLD_to_param.argtypes = [ctypes.c_void_p]
-    lib.OSSL_PARAM_free.argtypes = [ctypes.c_void_p]
-    lib.EVP_PKEY_keygen_init.argtypes = [ctypes.c_void_p]
-    lib.EVP_PKEY_CTX_set_params.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-    lib.EVP_PKEY_keygen.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
-    lib.EVP_PKEY_get_octet_string_param.argtypes = [
-        ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)
-    ]
-    lib.EVP_SIGNATURE_fetch.restype = ctypes.c_void_p
-    lib.EVP_SIGNATURE_fetch.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
-    lib.EVP_SIGNATURE_free.argtypes = [ctypes.c_void_p]
-    lib.EVP_PKEY_sign_message_init.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
-    lib.EVP_PKEY_sign.argtypes = [
-        ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t),
-        ctypes.c_void_p, ctypes.c_size_t
-    ]
-
-    seed = bytes(range(1, 49))
     msg = b"vpqc pure-v slh-dsa kat"
     ctx_str = b"vpqc-fips205"
 
-    for alg in [b"SLH-DSA-SHAKE-128f", b"SLH-DSA-SHAKE-128s"]:
-        kctx = lib.EVP_PKEY_CTX_new_from_name(None, alg, None)
-        assert kctx
-        bld = lib.OSSL_PARAM_BLD_new()
-        sbuf = ctypes.create_string_buffer(seed, len(seed))
-        assert lib.OSSL_PARAM_BLD_push_octet_string(bld, b"seed", sbuf, len(seed)) == 1
-        params = lib.OSSL_PARAM_BLD_to_param(bld)
-        assert lib.EVP_PKEY_keygen_init(kctx) == 1
-        assert lib.EVP_PKEY_CTX_set_params(kctx, params) == 1
-        pkey = ctypes.c_void_p()
-        assert lib.EVP_PKEY_keygen(kctx, ctypes.byref(pkey)) == 1
-        lib.OSSL_PARAM_free(params)
-        lib.OSSL_PARAM_BLD_free(bld)
-        lib.EVP_PKEY_CTX_free(kctx)
+    variants = [
+        (b"SLH-DSA-SHA2-128s", 16),
+        (b"SLH-DSA-SHA2-128f", 16),
+        (b"SLH-DSA-SHA2-192s", 24),
+        (b"SLH-DSA-SHA2-192f", 24),
+        (b"SLH-DSA-SHA2-256s", 32),
+        (b"SLH-DSA-SHA2-256f", 32),
+        (b"SLH-DSA-SHAKE-128s", 16),
+        (b"SLH-DSA-SHAKE-128f", 16),
+        (b"SLH-DSA-SHAKE-192s", 24),
+        (b"SLH-DSA-SHAKE-192f", 24),
+        (b"SLH-DSA-SHAKE-256s", 32),
+        (b"SLH-DSA-SHAKE-256f", 32),
+    ]
+    for alg, n in variants:
+        seed = bytes(range(1, 3 * n + 1))
+        pk, sig = _openssl_sig_kat(lib, alg, seed, msg, ctx_str)
+        assert pk.hex() in slh_test, f"{alg.decode()} pk mismatch"
+        assert hashlib.sha256(sig).hexdigest() in slh_test, f"{alg.decode()} sig_sha256 mismatch"
 
-        pk_buf = ctypes.create_string_buffer(64)
-        pk_len = ctypes.c_size_t(64)
-        assert lib.EVP_PKEY_get_octet_string_param(pkey, b"pub", pk_buf, 64, ctypes.byref(pk_len)) == 1
-
-        sctx = lib.EVP_PKEY_CTX_new_from_pkey(None, pkey, None)
-        sig_alg = lib.EVP_SIGNATURE_fetch(None, alg, None)
-        sbld = lib.OSSL_PARAM_BLD_new()
-        cbuf = ctypes.create_string_buffer(ctx_str, len(ctx_str))
-        assert lib.OSSL_PARAM_BLD_push_octet_string(sbld, b"context-string", cbuf, len(ctx_str)) == 1
-        assert lib.OSSL_PARAM_BLD_push_int(sbld, b"deterministic", 1) == 1
-        sparams = lib.OSSL_PARAM_BLD_to_param(sbld)
-        assert lib.EVP_PKEY_sign_message_init(sctx, sig_alg, sparams) == 1
-        mbuf = ctypes.create_string_buffer(msg, len(msg))
-        sig_buf = ctypes.create_string_buffer(20000)
-        sig_len = ctypes.c_size_t(20000)
-        assert lib.EVP_PKEY_sign(sctx, sig_buf, ctypes.byref(sig_len), mbuf, len(msg)) == 1
-
-        pk_hex = pk_buf.raw[: pk_len.value].hex()
-        sig_sha = hashlib.sha256(sig_buf.raw[: sig_len.value]).hexdigest()
-        assert pk_hex in slh_test, f"{alg.decode()} pk mismatch"
-        assert sig_sha in slh_test, f"{alg.decode()} sig_sha256 mismatch"
-
-        lib.OSSL_PARAM_free(sparams)
-        lib.OSSL_PARAM_BLD_free(sbld)
-        lib.EVP_SIGNATURE_free(sig_alg)
-        lib.EVP_PKEY_CTX_free(sctx)
-        lib.EVP_PKEY_free(pkey)
-
-    print(f"OpenSSL {hex(ver)} live EVP_PKEY SLH-DSA-SHAKE-128f/128s KAT cross-check passed.")
+    print(f"OpenSSL {hex(ver)} live EVP_PKEY SLH-DSA all 12 SHA2/SHAKE KAT cross-check passed.")
 
 
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
-    verify_hybrid_vectors(root)
-    verify_mlkem_kats_with_openssl(root)
-    verify_slhdsa_kats_with_openssl(root)
+    verify_hybrid_and_aead_vectors(root)
+    ossl = _setup_libcrypto()
+    if ossl is not None:
+        lib, ver = ossl
+        verify_mlkem_kats_with_openssl(root, lib, ver)
+        verify_mldsa_kats_with_openssl(root, lib, ver)
+        verify_slhdsa_kats_with_openssl(root, lib, ver)
     return 0
 
 

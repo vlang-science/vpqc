@@ -168,54 +168,87 @@ fn normalize_q(x i16) i16 {
 	return a
 }
 
+@[direct_array_access; inline]
+fn copy_poly(src Poly) Poly {
+	mut out := Poly{}
+	for i in 0 .. n {
+		out[i] = src[i]
+	}
+	return out
+}
+
+// poly_reduce_inplace normalizes every coefficient of `r` into [0, q - 1] in constant time.
+@[direct_array_access]
+fn poly_reduce_inplace(mut r [256]i16) {
+	for i in 0 .. n {
+		r[i] = normalize_q(r[i])
+	}
+}
+
 // poly_reduce normalizes every coefficient of `r` into [0, q - 1] in constant time.
 @[direct_array_access]
 fn poly_reduce(r Poly) Poly {
-	mut out := Poly{}
-	for i in 0 .. n {
-		out[i] = normalize_q(r[i])
-	}
+	mut out := copy_poly(r)
+	poly_reduce_inplace(mut out)
 	return out
+}
+
+// poly_add_inplace adds `b` into `a` coefficient-wise with Barrett reduction.
+@[direct_array_access]
+fn poly_add_inplace(mut a [256]i16, b &[256]i16) {
+	for i in 0 .. n {
+		a[i] = barrett_reduce(a[i] + b[i])
+	}
 }
 
 // poly_add adds two polynomials coefficient-wise (without modular normalization).
 @[direct_array_access]
 fn poly_add(a Poly, b Poly) Poly {
-	mut out := Poly{}
-	for i in 0 .. n {
-		out[i] = barrett_reduce(a[i] + b[i])
-	}
+	mut out := copy_poly(a)
+	lb := copy_poly(b)
+	poly_add_inplace(mut out, &lb)
 	return out
+}
+
+// poly_sub_into writes `a - b` coefficient-wise into `out` with Barrett reduction.
+@[direct_array_access]
+fn poly_sub_into(a &[256]i16, b &[256]i16, mut out [256]i16) {
+	for i in 0 .. n {
+		out[i] = barrett_reduce(a[i] - b[i])
+	}
 }
 
 // poly_sub subtracts two polynomials coefficient-wise.
 @[direct_array_access]
 fn poly_sub(a Poly, b Poly) Poly {
+	la := copy_poly(a)
+	lb := copy_poly(b)
 	mut out := Poly{}
-	for i in 0 .. n {
-		out[i] = barrett_reduce(a[i] - b[i])
-	}
+	poly_sub_into(&la, &lb, mut out)
 	return out
+}
+
+// poly_tomont_inplace converts coefficients in `a` from Montgomery R^-1 factor back to
+// standard domain in place.
+@[direct_array_access]
+fn poly_tomont_inplace(mut a [256]i16) {
+	for i in 0 .. n {
+		a[i] = fqmul(a[i], mont_r2_mod_q)
+	}
 }
 
 // poly_tomont converts coefficients from Montgomery R^-1 factor back to standard domain
 // by multiplying by R^2 mod q via Montgomery multiplication.
 @[direct_array_access]
 fn poly_tomont(a Poly) Poly {
-	mut out := Poly{}
-	for i in 0 .. n {
-		out[i] = fqmul(a[i], mont_r2_mod_q)
-	}
+	mut out := copy_poly(a)
+	poly_tomont_inplace(mut out)
 	return out
 }
 
-// ntt computes the forward Number Theoretic Transform (FIPS 203 Algorithm 9).
+// ntt_inplace computes the forward Number Theoretic Transform (FIPS 203 Algorithm 9) in place.
 @[direct_array_access]
-fn ntt(input Poly) Poly {
-	mut r := Poly{}
-	for i in 0 .. n {
-		r[i] = input[i]
-	}
+fn ntt_inplace(mut r [256]i16) {
 	mut k := 1
 	mut length := 128
 	for length >= 2 {
@@ -235,17 +268,20 @@ fn ntt(input Poly) Poly {
 	for i in 0 .. n {
 		r[i] = barrett_reduce(r[i])
 	}
+}
+
+// ntt computes the forward Number Theoretic Transform (FIPS 203 Algorithm 9).
+@[direct_array_access]
+fn ntt(input Poly) Poly {
+	mut r := copy_poly(input)
+	ntt_inplace(mut r)
 	return r
 }
 
-// inv_ntt computes the inverse Number Theoretic Transform (FIPS 203 Algorithm 10),
-// scaling output by R mod q so composition with Montgomery basemul cancels R^-1.
+// inv_ntt_inplace computes the inverse Number Theoretic Transform (FIPS 203 Algorithm 10)
+// in place, scaling output by R mod q so composition with Montgomery basemul cancels R^-1.
 @[direct_array_access]
-fn inv_ntt(input Poly) Poly {
-	mut r := Poly{}
-	for i in 0 .. n {
-		r[i] = input[i]
-	}
+fn inv_ntt_inplace(mut r [256]i16) {
 	mut k := 127
 	mut length := 2
 	for length <= 128 {
@@ -266,6 +302,14 @@ fn inv_ntt(input Poly) Poly {
 	for i in 0 .. n {
 		r[i] = fqmul(r[i], inv_ntt_f)
 	}
+}
+
+// inv_ntt computes the inverse Number Theoretic Transform (FIPS 203 Algorithm 10),
+// scaling output by R mod q so composition with Montgomery basemul cancels R^-1.
+@[direct_array_access]
+fn inv_ntt(input Poly) Poly {
+	mut r := copy_poly(input)
+	inv_ntt_inplace(mut r)
 	return r
 }
 
@@ -279,10 +323,9 @@ fn basemul_pair(a0 i16, a1 i16, b0 i16, b1 i16, zeta i16) (i16, i16) {
 	return r0, r1
 }
 
-// poly_basemul_mont computes the product of two NTT-domain polynomials divided by R mod q.
+// poly_basemul_mont_into writes the NTT-domain product `a * b / R mod q` into `r`.
 @[direct_array_access]
-fn poly_basemul_mont(a Poly, b Poly) Poly {
-	mut r := Poly{}
+fn poly_basemul_mont_into(a &[256]i16, b &[256]i16, mut r [256]i16) {
 	for i in 0 .. 64 {
 		z := zetas_mont[64 + i]
 		idx := 4 * i
@@ -293,5 +336,30 @@ fn poly_basemul_mont(a Poly, b Poly) Poly {
 		r[idx + 2] = r2
 		r[idx + 3] = r3
 	}
+}
+
+// poly_basemul_mont_acc accumulates the NTT-domain product `a * b / R mod q` into `acc`
+// with Barrett reduction.
+@[direct_array_access]
+fn poly_basemul_mont_acc(mut acc [256]i16, a &[256]i16, b &[256]i16) {
+	for i in 0 .. 64 {
+		z := zetas_mont[64 + i]
+		idx := 4 * i
+		r0, r1 := basemul_pair(a[idx], a[idx + 1], b[idx], b[idx + 1], z)
+		r2, r3 := basemul_pair(a[idx + 2], a[idx + 3], b[idx + 2], b[idx + 3], -z)
+		acc[idx] = barrett_reduce(acc[idx] + r0)
+		acc[idx + 1] = barrett_reduce(acc[idx + 1] + r1)
+		acc[idx + 2] = barrett_reduce(acc[idx + 2] + r2)
+		acc[idx + 3] = barrett_reduce(acc[idx + 3] + r3)
+	}
+}
+
+// poly_basemul_mont computes the product of two NTT-domain polynomials divided by R mod q.
+@[direct_array_access]
+fn poly_basemul_mont(a Poly, b Poly) Poly {
+	la := copy_poly(a)
+	lb := copy_poly(b)
+	mut r := Poly{}
+	poly_basemul_mont_into(&la, &lb, mut r)
 	return r
 }

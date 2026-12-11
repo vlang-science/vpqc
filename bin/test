@@ -89,6 +89,7 @@ packages=(
 	"mldsa"
 	"slhdsa"
 	"hybrid"
+	"hpke"
 	"envelope"
 	"codec"
 	"migration"

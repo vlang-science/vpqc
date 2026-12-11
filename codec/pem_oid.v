@@ -23,8 +23,18 @@ pub enum AlgorithmId {
 	ml_dsa_44
 	ml_dsa_65
 	ml_dsa_87
+	slh_dsa_sha2_128s
+	slh_dsa_sha2_128f
+	slh_dsa_sha2_192s
+	slh_dsa_sha2_192f
+	slh_dsa_sha2_256s
+	slh_dsa_sha2_256f
 	slh_dsa_shake_128s
 	slh_dsa_shake_128f
+	slh_dsa_shake_192s
+	slh_dsa_shake_192f
+	slh_dsa_shake_256s
+	slh_dsa_shake_256f
 }
 
 // OidInfo describes standardized NIST OID and encoded key sizes for an algorithm.
@@ -65,11 +75,41 @@ pub fn oid_info(id AlgorithmId) OidInfo {
 		.ml_dsa_87 {
 			OidInfo{id, 'ML-DSA-87', '2.16.840.1.101.3.4.3.19', mldsa.Kind.ml_dsa_87.public_key_size(), mldsa.Kind.ml_dsa_87.private_key_size()}
 		}
+		.slh_dsa_sha2_128s {
+			OidInfo{id, 'SLH-DSA-SHA2-128s', '2.16.840.1.101.3.4.3.20', slhdsa.Kind.sha2_128s.public_key_size(), slhdsa.Kind.sha2_128s.private_key_size()}
+		}
+		.slh_dsa_sha2_128f {
+			OidInfo{id, 'SLH-DSA-SHA2-128f', '2.16.840.1.101.3.4.3.21', slhdsa.Kind.sha2_128f.public_key_size(), slhdsa.Kind.sha2_128f.private_key_size()}
+		}
+		.slh_dsa_sha2_192s {
+			OidInfo{id, 'SLH-DSA-SHA2-192s', '2.16.840.1.101.3.4.3.22', slhdsa.Kind.sha2_192s.public_key_size(), slhdsa.Kind.sha2_192s.private_key_size()}
+		}
+		.slh_dsa_sha2_192f {
+			OidInfo{id, 'SLH-DSA-SHA2-192f', '2.16.840.1.101.3.4.3.23', slhdsa.Kind.sha2_192f.public_key_size(), slhdsa.Kind.sha2_192f.private_key_size()}
+		}
+		.slh_dsa_sha2_256s {
+			OidInfo{id, 'SLH-DSA-SHA2-256s', '2.16.840.1.101.3.4.3.24', slhdsa.Kind.sha2_256s.public_key_size(), slhdsa.Kind.sha2_256s.private_key_size()}
+		}
+		.slh_dsa_sha2_256f {
+			OidInfo{id, 'SLH-DSA-SHA2-256f', '2.16.840.1.101.3.4.3.25', slhdsa.Kind.sha2_256f.public_key_size(), slhdsa.Kind.sha2_256f.private_key_size()}
+		}
 		.slh_dsa_shake_128s {
 			OidInfo{id, 'SLH-DSA-SHAKE-128s', '2.16.840.1.101.3.4.3.26', slhdsa.Kind.shake_128s.public_key_size(), slhdsa.Kind.shake_128s.private_key_size()}
 		}
 		.slh_dsa_shake_128f {
 			OidInfo{id, 'SLH-DSA-SHAKE-128f', '2.16.840.1.101.3.4.3.27', slhdsa.Kind.shake_128f.public_key_size(), slhdsa.Kind.shake_128f.private_key_size()}
+		}
+		.slh_dsa_shake_192s {
+			OidInfo{id, 'SLH-DSA-SHAKE-192s', '2.16.840.1.101.3.4.3.28', slhdsa.Kind.shake_192s.public_key_size(), slhdsa.Kind.shake_192s.private_key_size()}
+		}
+		.slh_dsa_shake_192f {
+			OidInfo{id, 'SLH-DSA-SHAKE-192f', '2.16.840.1.101.3.4.3.29', slhdsa.Kind.shake_192f.public_key_size(), slhdsa.Kind.shake_192f.private_key_size()}
+		}
+		.slh_dsa_shake_256s {
+			OidInfo{id, 'SLH-DSA-SHAKE-256s', '2.16.840.1.101.3.4.3.30', slhdsa.Kind.shake_256s.public_key_size(), slhdsa.Kind.shake_256s.private_key_size()}
+		}
+		.slh_dsa_shake_256f {
+			OidInfo{id, 'SLH-DSA-SHAKE-256f', '2.16.840.1.101.3.4.3.31', slhdsa.Kind.shake_256f.public_key_size(), slhdsa.Kind.shake_256f.private_key_size()}
 		}
 	}
 }
@@ -83,8 +123,18 @@ pub fn all_oids() []OidInfo {
 		oid_info(.ml_dsa_44),
 		oid_info(.ml_dsa_65),
 		oid_info(.ml_dsa_87),
+		oid_info(.slh_dsa_sha2_128s),
+		oid_info(.slh_dsa_sha2_128f),
+		oid_info(.slh_dsa_sha2_192s),
+		oid_info(.slh_dsa_sha2_192f),
+		oid_info(.slh_dsa_sha2_256s),
+		oid_info(.slh_dsa_sha2_256f),
 		oid_info(.slh_dsa_shake_128s),
 		oid_info(.slh_dsa_shake_128f),
+		oid_info(.slh_dsa_shake_192s),
+		oid_info(.slh_dsa_shake_192f),
+		oid_info(.slh_dsa_shake_256s),
+		oid_info(.slh_dsa_shake_256f),
 	]
 }
 

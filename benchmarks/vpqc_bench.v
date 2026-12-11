@@ -2,6 +2,7 @@ module main
 
 import time
 import vpqc.envelope
+import vpqc.hpke
 import vpqc.hybrid
 import vpqc.mldsa
 import vpqc.mlkem
@@ -9,27 +10,46 @@ import vpqc.slhdsa
 import vpqc.subtle
 
 struct BenchResult {
-	name       string
-	iterations int
-	total_ms   f64
-	us_per_op  f64
-	ops_per_s  f64
+	name      string
+	iters     int
+	median_us f64
+	p95_us    f64
+	us_per_op f64
+	ops_per_s f64
 }
 
-fn record_bench(name string, iters int, elapsed time.Duration) BenchResult {
-	total_ms := f64(elapsed.nanoseconds()) / 1_000_000.0
-	us_per_op := (f64(elapsed.nanoseconds()) / 1_000.0) / f64(iters)
-	ops_per_s := if total_ms > 0 { f64(iters) / (total_ms / 1000.0) } else { 0.0 }
+fn summarize_samples(name string, samples_ns []i64) BenchResult {
+	mut us := []f64{len: samples_ns.len}
+	mut sum := f64(0)
+	for i, ns in samples_ns {
+		v := f64(ns) / 1000.0
+		us[i] = v
+		sum += v
+	}
+	us.sort()
+	n := us.len
+	median := if n % 2 == 1 {
+		us[n / 2]
+	} else {
+		(us[n / 2 - 1] + us[n / 2]) / 2.0
+	}
+	mut p95_idx := (n * 95) / 100
+	if p95_idx >= n {
+		p95_idx = n - 1
+	}
+	mean_us := sum / f64(n)
+	ops_per_s := if mean_us > 0.0 { 1_000_000.0 / mean_us } else { 0.0 }
 	return BenchResult{
-		name:       name
-		iterations: iters
-		total_ms:   total_ms
-		us_per_op:  us_per_op
-		ops_per_s:  ops_per_s
+		name:      name
+		iters:     n
+		median_us: median
+		p95_us:    us[p95_idx]
+		us_per_op: mean_us
+		ops_per_s: ops_per_s
 	}
 }
 
-fn bench_mlkem(kind mlkem.Kind, warmup int, iters int) !BenchResult {
+fn bench_mlkem_per_op(kind mlkem.Kind, warmup int, iters int, mut out []BenchResult) ! {
 	for _ in 0 .. warmup {
 		ek, mut dk := mlkem.keygen(kind)!
 		ct, mut ss1 := mlkem.encaps(&ek)!
@@ -39,22 +59,34 @@ fn bench_mlkem(kind mlkem.Kind, warmup int, iters int) !BenchResult {
 		subtle.zeroize(mut ss2)
 		dk.zeroize()
 	}
-	sw := time.new_stopwatch()
-	for _ in 0 .. iters {
+
+	mut kg_ns := []i64{len: iters}
+	mut enc_ns := []i64{len: iters}
+	mut dec_ns := []i64{len: iters}
+	for i in 0 .. iters {
+		t0 := time.sys_mono_now()
 		ek, mut dk := mlkem.keygen(kind)!
+		t1 := time.sys_mono_now()
 		ct, mut ss1 := mlkem.encaps(&ek)!
+		t2 := time.sys_mono_now()
 		mut ss2 := mlkem.decaps(&dk, ct)!
+		t3 := time.sys_mono_now()
 		if ss1 != ss2 {
 			return error('mlkem benchmark verification mismatch')
 		}
+		kg_ns[i] = t1 - t0
+		enc_ns[i] = t2 - t1
+		dec_ns[i] = t3 - t2
 		subtle.zeroize(mut ss1)
 		subtle.zeroize(mut ss2)
 		dk.zeroize()
 	}
-	return record_bench('${kind.name()} (keygen+encaps+decaps)', iters, sw.elapsed())
+	out << summarize_samples('${kind.name()} keygen', kg_ns)
+	out << summarize_samples('${kind.name()} encaps', enc_ns)
+	out << summarize_samples('${kind.name()} decaps', dec_ns)
 }
 
-fn bench_mldsa(kind mldsa.Kind, warmup int, iters int) !BenchResult {
+fn bench_mldsa_per_op(kind mldsa.Kind, warmup int, iters int, mut out []BenchResult) ! {
 	msg := 'vpqc benchmark payload 64 bytes for fips 204 signing benchmark!'.bytes()
 	for _ in 0 .. warmup {
 		mut sk := mldsa.generate(kind)!
@@ -63,42 +95,70 @@ fn bench_mldsa(kind mldsa.Kind, warmup int, iters int) !BenchResult {
 		assert pk.verify(msg, sig)!
 		sk.zeroize()
 	}
-	sw := time.new_stopwatch()
-	for _ in 0 .. iters {
+
+	mut kg_ns := []i64{len: iters}
+	mut sign_ns := []i64{len: iters}
+	mut ver_ns := []i64{len: iters}
+	for i in 0 .. iters {
+		t0 := time.sys_mono_now()
 		mut sk := mldsa.generate(kind)!
+		t1 := time.sys_mono_now()
 		pk := sk.public_key()!
+		t2 := time.sys_mono_now()
 		sig := sk.sign(msg)!
-		if !(pk.verify(msg, sig)!) {
+		t3 := time.sys_mono_now()
+		ok := pk.verify(msg, sig)!
+		t4 := time.sys_mono_now()
+		if !ok {
 			return error('mldsa benchmark verification failed')
 		}
+		kg_ns[i] = t1 - t0
+		sign_ns[i] = t3 - t2
+		ver_ns[i] = t4 - t3
 		sk.zeroize()
 	}
-	return record_bench('${kind.name()} (keygen+sign+verify)', iters, sw.elapsed())
+	out << summarize_samples('${kind.name()} keygen', kg_ns)
+	out << summarize_samples('${kind.name()} sign', sign_ns)
+	out << summarize_samples('${kind.name()} verify', ver_ns)
 }
 
-fn bench_slhdsa_pure(warmup int, iters int) !BenchResult {
-	msg := 'vpqc pure-v slh-dsa-shake-128f benchmark payload'.bytes()
+fn bench_slhdsa_per_op(kind slhdsa.Kind, warmup int, iters int, mut out []BenchResult) ! {
+	msg := 'vpqc pure-v slh-dsa fips 205 benchmark payload'.bytes()
 	for _ in 0 .. warmup {
-		mut sk := slhdsa.pure_generate(.shake_128f)!
+		mut sk := slhdsa.pure_generate(kind)!
 		pk := sk.public_key()!
 		sig := sk.sign(msg, deterministic: true)!
 		assert pk.verify(sig, msg)!
 		sk.zeroize()
 	}
-	sw := time.new_stopwatch()
-	for _ in 0 .. iters {
-		mut sk := slhdsa.pure_generate(.shake_128f)!
+
+	mut kg_ns := []i64{len: iters}
+	mut sign_ns := []i64{len: iters}
+	mut ver_ns := []i64{len: iters}
+	for i in 0 .. iters {
+		t0 := time.sys_mono_now()
+		mut sk := slhdsa.pure_generate(kind)!
+		t1 := time.sys_mono_now()
 		pk := sk.public_key()!
+		t2 := time.sys_mono_now()
 		sig := sk.sign(msg, deterministic: true)!
-		if !(pk.verify(sig, msg)!) {
+		t3 := time.sys_mono_now()
+		ok := pk.verify(sig, msg)!
+		t4 := time.sys_mono_now()
+		if !ok {
 			return error('slhdsa pure benchmark verification failed')
 		}
+		kg_ns[i] = t1 - t0
+		sign_ns[i] = t3 - t2
+		ver_ns[i] = t4 - t3
 		sk.zeroize()
 	}
-	return record_bench('Pure-V SLH-DSA-SHAKE-128f (keygen+sign+verify)', iters, sw.elapsed())
+	out << summarize_samples('Pure-V ${kind.name()} keygen', kg_ns)
+	out << summarize_samples('Pure-V ${kind.name()} sign', sign_ns)
+	out << summarize_samples('Pure-V ${kind.name()} verify', ver_ns)
 }
 
-fn bench_hybrid(warmup int, iters int) !BenchResult {
+fn bench_hybrid_per_op(warmup int, iters int, mut out []BenchResult) ! {
 	for _ in 0 .. warmup {
 		ek, mut dk := hybrid.keygen()!
 		ct, mut ss1 := hybrid.encaps(&ek)!
@@ -108,22 +168,73 @@ fn bench_hybrid(warmup int, iters int) !BenchResult {
 		subtle.zeroize(mut ss2)
 		dk.zeroize()
 	}
-	sw := time.new_stopwatch()
-	for _ in 0 .. iters {
+
+	mut kg_ns := []i64{len: iters}
+	mut enc_ns := []i64{len: iters}
+	mut dec_ns := []i64{len: iters}
+	for i in 0 .. iters {
+		t0 := time.sys_mono_now()
 		ek, mut dk := hybrid.keygen()!
+		t1 := time.sys_mono_now()
 		ct, mut ss1 := hybrid.encaps(&ek)!
+		t2 := time.sys_mono_now()
 		mut ss2 := hybrid.decaps(&dk, ct)!
+		t3 := time.sys_mono_now()
 		if ss1 != ss2 {
 			return error('hybrid benchmark verification mismatch')
 		}
+		kg_ns[i] = t1 - t0
+		enc_ns[i] = t2 - t1
+		dec_ns[i] = t3 - t2
 		subtle.zeroize(mut ss1)
 		subtle.zeroize(mut ss2)
 		dk.zeroize()
 	}
-	return record_bench('X25519MLKEM768 (keygen+encaps+decaps)', iters, sw.elapsed())
+	out << summarize_samples('X25519MLKEM768 keygen', kg_ns)
+	out << summarize_samples('X25519MLKEM768 encaps', enc_ns)
+	out << summarize_samples('X25519MLKEM768 decaps', dec_ns)
 }
 
-fn bench_envelope(warmup int, iters int) !BenchResult {
+fn bench_hpke_per_op(kem hpke.KemId, aead hpke.AeadId, label string, warmup int, iters int, mut out []BenchResult) ! {
+	payload := []u8{len: 1024, init: 0x42}
+	aad := 'bench-aad'.bytes()
+	info := 'vpqc-hpke-bench'.bytes()
+	suite := hpke.CipherSuite{
+		kem:  kem
+		kdf:  .hkdf_sha256
+		aead: aead
+	}
+	pk, mut sk := hpke.generate_keypair(kem)!
+	defer {
+		sk.zeroize()
+	}
+	for _ in 0 .. warmup {
+		enc, ct := hpke.seal(&pk, info, aad, payload, suite)!
+		mut pt := hpke.open(&sk, enc, info, aad, ct, suite)!
+		assert pt.len == 1024
+		subtle.zeroize(mut pt)
+	}
+
+	mut seal_ns := []i64{len: iters}
+	mut open_ns := []i64{len: iters}
+	for i in 0 .. iters {
+		t0 := time.sys_mono_now()
+		enc, ct := hpke.seal(&pk, info, aad, payload, suite)!
+		t1 := time.sys_mono_now()
+		mut pt := hpke.open(&sk, enc, info, aad, ct, suite)!
+		t2 := time.sys_mono_now()
+		if pt.len != 1024 {
+			return error('hpke benchmark length mismatch')
+		}
+		seal_ns[i] = t1 - t0
+		open_ns[i] = t2 - t1
+		subtle.zeroize(mut pt)
+	}
+	out << summarize_samples('${label} hpke_seal', seal_ns)
+	out << summarize_samples('${label} hpke_open', open_ns)
+}
+
+fn bench_envelope_per_op(warmup int, iters int, mut out []BenchResult) ! {
 	payload := []u8{len: 1024, init: 0x42}
 	aad := 'bench-aad'.bytes()
 	ek, dk := hybrid.keygen()!
@@ -138,32 +249,45 @@ fn bench_envelope(warmup int, iters int) !BenchResult {
 		assert pt.len == 1024
 		subtle.zeroize(mut pt)
 	}
-	sw := time.new_stopwatch()
-	for _ in 0 .. iters {
+
+	mut seal_ns := []i64{len: iters}
+	mut open_ns := []i64{len: iters}
+	for i in 0 .. iters {
+		t0 := time.sys_mono_now()
 		env := envelope.seal(&r_pub, payload, aad: aad)!
+		t1 := time.sys_mono_now()
 		mut pt := envelope.open(&r_sec, &env, aad: aad)!
+		t2 := time.sys_mono_now()
 		if pt.len != 1024 {
 			return error('envelope benchmark length mismatch')
 		}
+		seal_ns[i] = t1 - t0
+		open_ns[i] = t2 - t1
 		subtle.zeroize(mut pt)
 	}
-	return record_bench('Envelope X25519MLKEM768 1KiB (seal+open)', iters, sw.elapsed())
+	out << summarize_samples('Envelope X25519MLKEM768 1KiB seal', seal_ns)
+	out << summarize_samples('Envelope X25519MLKEM768 1KiB open', open_ns)
 }
 
 fn main() {
-	results := [
-		bench_mlkem(.ml_kem_512, 10, 100) or { panic(err) },
-		bench_mlkem(.ml_kem_768, 10, 100) or { panic(err) },
-		bench_mlkem(.ml_kem_1024, 10, 100) or { panic(err) },
-		bench_mldsa(.ml_dsa_44, 5, 40) or { panic(err) },
-		bench_mldsa(.ml_dsa_65, 5, 40) or { panic(err) },
-		bench_mldsa(.ml_dsa_87, 5, 40) or { panic(err) },
-		bench_slhdsa_pure(1, 3) or { panic(err) },
-		bench_hybrid(10, 100) or { panic(err) },
-		bench_envelope(10, 100) or { panic(err) },
-	]
-	println('OPERATION\tITERS\tTOTAL_MS\tUS_PER_OP\tOPS_PER_SEC')
+	mut results := []BenchResult{}
+	bench_mlkem_per_op(.ml_kem_512, 20, 200, mut results) or { panic(err) }
+	bench_mlkem_per_op(.ml_kem_768, 20, 200, mut results) or { panic(err) }
+	bench_mlkem_per_op(.ml_kem_1024, 20, 200, mut results) or { panic(err) }
+	bench_mldsa_per_op(.ml_dsa_44, 10, 60, mut results) or { panic(err) }
+	bench_mldsa_per_op(.ml_dsa_65, 10, 60, mut results) or { panic(err) }
+	bench_mldsa_per_op(.ml_dsa_87, 10, 60, mut results) or { panic(err) }
+	bench_slhdsa_per_op(.shake_128f, 2, 5, mut results) or { panic(err) }
+	bench_slhdsa_per_op(.sha2_128f, 2, 5, mut results) or { panic(err) }
+	bench_hybrid_per_op(20, 200, mut results) or { panic(err) }
+	bench_hpke_per_op(.x25519_mlkem768, .chacha20_poly1305, 'HPKE X25519MLKEM768 ChaCha20 1KiB',
+		10, 100, mut results) or { panic(err) }
+	bench_hpke_per_op(.ml_kem_768, .aes_256_gcm, 'HPKE ML-KEM-768 AES256GCM 1KiB', 10,
+		100, mut results) or { panic(err) }
+	bench_envelope_per_op(10, 100, mut results) or { panic(err) }
+
+	println('OPERATION\tITERS\tMEDIAN_US\tP95_US\tUS_PER_OP\tOPS_PER_SEC')
 	for r in results {
-		println('${r.name}\t${r.iterations}\t${r.total_ms:.2f}\t${r.us_per_op:.1f}\t${r.ops_per_s:.1f}')
+		println('${r.name}\t${r.iters}\t${r.median_us:.1f}\t${r.p95_us:.1f}\t${r.us_per_op:.1f}\t${r.ops_per_s:.1f}')
 	}
 }

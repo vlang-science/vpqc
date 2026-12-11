@@ -22,8 +22,9 @@
 | `subtle` | Constant-time comparisons/copies and volatile `zeroize` | Compiler memory barrier prevents dead-store elimination |
 | `mlkem` | Pure-V FIPS 203 (`ML-KEM-512`, `768`, `1024`) | Exact NTT over $\mathbb{Z}_{3329}[X]/(X^{256}+1)$; `ek` modulus check `< 3329`; constant-time implicit rejection |
 | `mldsa` | Pure-V FIPS 204 wrapper over `x.crypto.mldsa` | Context `<= 255` bytes; explicit key/sig size checks; key `zeroize` state |
-| `slhdsa` | Pure-V `SHAKE-128f/128s` + optional OpenSSL 3.5+ FFI | `import x.crypto.slhdsa` isolated to `slhdsa_d_vpqc_slhdsa_openssl.v`; zero `-lcrypto` in default Pure-V build |
+| `slhdsa` | Pure-V FIPS 205 (all 12 SHA2/SHAKE variants) + optional OpenSSL FFI | `import x.crypto.slhdsa` isolated to `slhdsa_d_vpqc_slhdsa_openssl.v`; zero `-lcrypto` in default Pure-V build |
 | `hybrid` | `X25519MLKEM768` KEM & `Ed25519+ML-DSA-65` signatures | `1216 B` `ek`, `1120 B` `ct`, `32 B` `ss`; composite dual verification; zero/low-order point checks |
+| `hpke` | RFC 9180 Base-mode PQ-Hybrid HPKE | `X25519MLKEM768` / `ML-KEM-768` + `HKDF-SHA256` + `ChaCha20-Poly1305` / `AES-256-GCM`; sequence nonce XOR + zeroization |
 | `envelope` | Authenticated PQC KEM-DEM envelope | `HKDF-SHA256` key schedule + `AES-256-CTR` + `HMAC-SHA256` + optional `ML-DSA-65` sender binding |
 | `codec` | Bounded PEM armor & NIST PQC CSOR OIDs | Strict payload/input size caps + label validation |
 | `migration` | NIST IR 8547 / SP 800-227 inventory auditor | Bounded recursive directory scan + V remediation snippets + JSON & Markdown reports |

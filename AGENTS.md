@@ -28,8 +28,9 @@ cryptographic boundary** of the Vlang Science ecosystem (`ADR-001`, `ADR-004`).
 | `subtle/` | Volatile zeroization (`wipe.h`, `wipe.v`) + `crypto.subtle` wrappers | Prevents dead-store elimination |
 | `mlkem/` | Pure-V FIPS 203 (`ML-KEM-512`, `768`, `1024`) | Constant-time implicit rejection + `ek` modulus check |
 | `mldsa/` | Pure-V FIPS 204 wrapper over `x.crypto.mldsa` (`ML-DSA-44`, `65`, `87`) | Enforces `context.len <= 255`, length checks, `zeroize` |
-| `slhdsa/` | Pure-V `SHAKE-128f/128s` + optional OpenSSL 3.5+ FFI provider | Paired `_d_` / `_notd_` files; zero `-lcrypto` by default |
+| `slhdsa/` | Pure-V FIPS 205 (all 12 variants) + optional OpenSSL FFI | Paired `_d_` / `_notd_` files; zero `-lcrypto` by default |
 | `hybrid/` | `X25519MLKEM768` hybrid KEM & `Ed25519+ML-DSA-65` signatures | Built on `x.crypto.curve25519`, `crypto.ed25519`, `mlkem`, `mldsa` |
+| `hpke/` | RFC 9180 Base-mode PQ-Hybrid HPKE | `X25519MLKEM768` / `ML-KEM-768` + `HKDF-SHA256` + `ChaCha20-Poly1305` / `AES-256-GCM` |
 | `envelope/` | Authenticated KEM-DEM PQC envelope | `HKDF-SHA256` + `AES-256-CTR` + `HMAC-SHA256` + optional `ML-DSA-65` |
 | `codec/` | Bounded PEM armor & NIST PQC CSOR OID catalog | Enforces strict input/payload size caps |
 | `migration/` | NIST IR 8547 / SP 800-227 inventory scanner & JSON/MD reporter | Bounded `scan_directory` + V remediation snippets |

@@ -1,186 +1,189 @@
 module mlkem
 
-import crypto.sha3
 import vpqc.subtle
 
-// kpke_keygen implements FIPS 203 Algorithm 13 (K-PKE.KeyGen).
+// kpke_keygen implements FIPS 203 Algorithm 13 (K-PKE.KeyGen) with zero-alloc
+// stack-allocated polynomial arrays and in-place NTTs.
 @[direct_array_access]
 fn kpke_keygen(d []u8, p Params) ([]u8, []u8) {
-	mut d_dom := []u8{len: 33}
-	copy(mut d_dom, d[..32])
-	d_dom[32] = u8(p.k)
-	mut g_out := sha3.sum512(d_dom)
-	subtle.zeroize(mut d_dom)
-
-	rho := g_out[..32].clone()
-	mut sigma := g_out[32..64].clone()
-	subtle.zeroize(mut g_out)
+	mut k_dom := [u8(p.k)]
+	mut g_out := [64]u8{}
+	sha3_512_pair(d[..32], k_dom[..], mut g_out)
+	rho := unsafe { g_out[..32] }
+	sigma := unsafe { g_out[32..64] }
 
 	mut n_ctr := u8(0)
-	mut a_hat := [][]Poly{len: p.k, init: []Poly{len: p.k}}
+	mut a_hat := [4][4][256]i16{}
 	for i in 0 .. p.k {
 		for j in 0 .. p.k {
-			a_hat[i][j] = sample_ntt(rho, u8(j), u8(i))
+			sample_ntt_into(rho, u8(j), u8(i), mut a_hat[i][j])
 		}
 	}
 
-	mut s := []Poly{len: p.k}
+	mut prf_buf := [192]u8{}
+	mut s_hat := [4][256]i16{}
 	for i in 0 .. p.k {
-		mut prf_out := prf(p.eta1, sigma, n_ctr)
-		s[i] = sample_poly_cbd(p.eta1, prf_out)
-		subtle.zeroize(mut prf_out)
+		prf_into(p.eta1, sigma, n_ctr, mut prf_buf)
+		sample_poly_cbd_into(p.eta1, prf_buf[..], mut s_hat[i])
+		ntt_inplace(mut s_hat[i])
 		n_ctr++
 	}
 
-	mut e := []Poly{len: p.k}
+	mut e_hat := [4][256]i16{}
 	for i in 0 .. p.k {
-		mut prf_out := prf(p.eta1, sigma, n_ctr)
-		e[i] = sample_poly_cbd(p.eta1, prf_out)
-		subtle.zeroize(mut prf_out)
+		prf_into(p.eta1, sigma, n_ctr, mut prf_buf)
+		sample_poly_cbd_into(p.eta1, prf_buf[..], mut e_hat[i])
+		ntt_inplace(mut e_hat[i])
 		n_ctr++
 	}
-	subtle.zeroize(mut sigma)
-
-	mut s_hat := []Poly{len: p.k}
-	mut e_hat := []Poly{len: p.k}
-	for i in 0 .. p.k {
-		s_hat[i] = ntt(s[i])
-		e_hat[i] = ntt(e[i])
-		subtle.zeroize_i16(mut s[i][..])
-		subtle.zeroize_i16(mut e[i][..])
+	unsafe {
+		subtle.wipe_bytes(&prf_buf[0], 192)
 	}
 
-	mut t_hat := []Poly{len: p.k}
+	mut ek_pke := []u8{len: 384 * p.k + 32}
+	mut dk_pke := []u8{len: 384 * p.k}
+	mut acc := [256]i16{}
 	for i in 0 .. p.k {
-		mut acc := Poly{}
-		for j in 0 .. p.k {
-			prod := poly_basemul_mont(a_hat[i][j], s_hat[j])
-			acc = poly_add(acc, prod)
+		for idx in 0 .. n {
+			acc[idx] = 0
 		}
-		acc = poly_tomont(acc)
-		t_hat[i] = poly_add(acc, e_hat[i])
+		for j in 0 .. p.k {
+			poly_basemul_mont_acc(mut acc, &a_hat[i][j], &s_hat[j])
+		}
+		poly_tomont_inplace(mut acc)
+		poly_add_inplace(mut acc, &e_hat[i])
+		byte_encode_12_into(mut ek_pke, 384 * i, &acc)
+		byte_encode_12_into(mut dk_pke, 384 * i, &s_hat[i])
+	}
+	for i in 0 .. 32 {
+		ek_pke[384 * p.k + i] = rho[i]
 	}
 
-	mut ek_pke := []u8{cap: 384 * p.k + 32}
-	mut dk_pke := []u8{cap: 384 * p.k}
+	subtle.zeroize_fixed64(mut g_out)
 	for i in 0 .. p.k {
-		ek_pke << byte_encode_12(t_hat[i])
-		dk_pke << byte_encode_12(s_hat[i])
 		subtle.zeroize_i16(mut s_hat[i][..])
 		subtle.zeroize_i16(mut e_hat[i][..])
 	}
-	ek_pke << rho
+	subtle.zeroize_i16(mut acc[..])
 
 	return ek_pke, dk_pke
 }
 
-// kpke_encrypt implements FIPS 203 Algorithm 14 (K-PKE.Encrypt).
+// kpke_encrypt_checked implements FIPS 203 Algorithm 14 (K-PKE.Encrypt) with optional
+// encapsulation key modulus check (`check_ek`).
 @[direct_array_access]
-fn kpke_encrypt(ek_pke []u8, m []u8, r []u8, p Params) ![]u8 {
-	mut t_hat := []Poly{len: p.k}
-	for i in 0 .. p.k {
-		t_hat[i] = byte_decode_12_checked(ek_pke[384 * i..384 * (i + 1)])!
+fn kpke_encrypt_checked(ek_pke []u8, m []u8, r []u8, p Params, check_ek bool) ![]u8 {
+	mut t_hat := [4][256]i16{}
+	if check_ek {
+		for i in 0 .. p.k {
+			byte_decode_12_checked_into(ek_pke[384 * i..384 * (i + 1)], mut t_hat[i])!
+		}
+	} else {
+		for i in 0 .. p.k {
+			byte_decode_12_unchecked_into(ek_pke[384 * i..384 * (i + 1)], mut t_hat[i])
+		}
 	}
 	rho := ek_pke[384 * p.k..384 * p.k + 32]
 
-	mut n_ctr := u8(0)
-	mut a_hat := [][]Poly{len: p.k, init: []Poly{len: p.k}}
+	mut a_hat := [4][4][256]i16{}
 	for i in 0 .. p.k {
 		for j in 0 .. p.k {
-			a_hat[i][j] = sample_ntt(rho, u8(j), u8(i))
+			sample_ntt_into(rho, u8(j), u8(i), mut a_hat[i][j])
 		}
 	}
 
-	mut y := []Poly{len: p.k}
+	mut n_ctr := u8(0)
+	mut prf_buf := [192]u8{}
+	mut y_hat := [4][256]i16{}
 	for i in 0 .. p.k {
-		mut prf_out := prf(p.eta1, r, n_ctr)
-		y[i] = sample_poly_cbd(p.eta1, prf_out)
-		subtle.zeroize(mut prf_out)
+		prf_into(p.eta1, r, n_ctr, mut prf_buf)
+		sample_poly_cbd_into(p.eta1, prf_buf[..], mut y_hat[i])
+		ntt_inplace(mut y_hat[i])
 		n_ctr++
 	}
 
-	mut e1 := []Poly{len: p.k}
+	mut e1 := [4][256]i16{}
 	for i in 0 .. p.k {
-		mut prf_out := prf(p.eta2, r, n_ctr)
-		e1[i] = sample_poly_cbd(p.eta2, prf_out)
-		subtle.zeroize(mut prf_out)
+		prf_into(p.eta2, r, n_ctr, mut prf_buf)
+		sample_poly_cbd_into(p.eta2, prf_buf[..], mut e1[i])
 		n_ctr++
 	}
 
-	mut prf_e2 := prf(p.eta2, r, n_ctr)
-	mut e2 := sample_poly_cbd(p.eta2, prf_e2)
-	subtle.zeroize(mut prf_e2)
-
-	mut y_hat := []Poly{len: p.k}
-	for i in 0 .. p.k {
-		y_hat[i] = ntt(y[i])
-		subtle.zeroize_i16(mut y[i][..])
+	mut e2 := [256]i16{}
+	prf_into(p.eta2, r, n_ctr, mut prf_buf)
+	sample_poly_cbd_into(p.eta2, prf_buf[..], mut e2)
+	unsafe {
+		subtle.wipe_bytes(&prf_buf[0], 192)
 	}
 
-	mut u := []Poly{len: p.k}
+	u_stride := 32 * p.du
+	mut c := []u8{len: u_stride * p.k + 32 * p.dv}
+	mut acc := [256]i16{}
 	for i in 0 .. p.k {
-		mut acc := Poly{}
+		for idx in 0 .. n {
+			acc[idx] = 0
+		}
 		for j in 0 .. p.k {
 			// A^T * y: entry (j, i)
-			prod := poly_basemul_mont(a_hat[j][i], y_hat[j])
-			acc = poly_add(acc, prod)
+			poly_basemul_mont_acc(mut acc, &a_hat[j][i], &y_hat[j])
 		}
-		u[i] = poly_add(inv_ntt(acc), e1[i])
+		inv_ntt_inplace(mut acc)
+		poly_add_inplace(mut acc, &e1[i])
+		poly_compress_encode_into(p.du, mut c, i * u_stride, &acc)
 		subtle.zeroize_i16(mut e1[i][..])
 	}
 
-	mut mu := poly_decode_decompress(1, m)
-	mut v_acc := Poly{}
+	mut mu := [256]i16{}
+	poly_decode_decompress_into(1, m, mut mu)
+	for idx in 0 .. n {
+		acc[idx] = 0
+	}
 	for i in 0 .. p.k {
-		prod := poly_basemul_mont(t_hat[i], y_hat[i])
-		v_acc = poly_add(v_acc, prod)
+		poly_basemul_mont_acc(mut acc, &t_hat[i], &y_hat[i])
 		subtle.zeroize_i16(mut y_hat[i][..])
 	}
-	v := poly_add(poly_add(inv_ntt(v_acc), e2), mu)
+	inv_ntt_inplace(mut acc)
+	poly_add_inplace(mut acc, &e2)
+	poly_add_inplace(mut acc, &mu)
+	poly_compress_encode_into(p.dv, mut c, u_stride * p.k, &acc)
+
+	subtle.zeroize_i16(mut acc[..])
 	subtle.zeroize_i16(mut e2[..])
 	subtle.zeroize_i16(mut mu[..])
 
-	mut c := []u8{cap: 32 * (p.du * p.k + p.dv)}
-	for i in 0 .. p.k {
-		c << poly_compress_encode(p.du, u[i])
-	}
-	c << poly_compress_encode(p.dv, v)
 	return c
 }
 
-// kpke_decrypt implements FIPS 203 Algorithm 15 (K-PKE.Decrypt).
+// kpke_decrypt implements FIPS 203 Algorithm 15 (K-PKE.Decrypt) with zero-alloc
+// stack-allocated polynomial arrays.
 @[direct_array_access]
 fn kpke_decrypt(dk_pke []u8, c []u8, p Params) []u8 {
 	u_stride := 32 * p.du
 	u_total := u_stride * p.k
 
-	mut u := []Poly{len: p.k}
+	mut acc := [256]i16{}
+	mut u_poly := [256]i16{}
+	mut s_poly := [256]i16{}
 	for i in 0 .. p.k {
-		u[i] = poly_decode_decompress(p.du, c[i * u_stride..(i + 1) * u_stride])
+		poly_decode_decompress_into(p.du, c[i * u_stride..(i + 1) * u_stride], mut u_poly)
+		ntt_inplace(mut u_poly)
+		byte_decode_12_into(dk_pke[384 * i..384 * (i + 1)], mut s_poly)
+		poly_basemul_mont_acc(mut acc, &s_poly, &u_poly)
 	}
-	v := poly_decode_decompress(p.dv, c[u_total..])
+	inv_ntt_inplace(mut acc)
 
-	mut s_hat := []Poly{len: p.k}
-	for i in 0 .. p.k {
-		s_hat[i] = byte_decode_12(dk_pke[384 * i..384 * (i + 1)])
-	}
+	mut v := [256]i16{}
+	poly_decode_decompress_into(p.dv, c[u_total..], mut v)
+	mut w := [256]i16{}
+	poly_sub_into(&v, &acc, mut w)
 
-	mut acc := Poly{}
-	defer {
-		for i in 0 .. p.k {
-			subtle.zeroize_i16(mut s_hat[i][..])
-		}
-		subtle.zeroize_i16(mut acc[..])
-	}
-	for i in 0 .. p.k {
-		u_hat := ntt(u[i])
-		prod := poly_basemul_mont(s_hat[i], u_hat)
-		acc = poly_add(acc, prod)
-	}
-	mut w := poly_sub(v, inv_ntt(acc))
-	defer {
-		subtle.zeroize_i16(mut w[..])
-	}
-	m := poly_compress_encode(1, w)
+	mut m := []u8{len: 32}
+	poly_compress_encode_into(1, mut m, 0, &w)
+
+	subtle.zeroize_i16(mut acc[..])
+	subtle.zeroize_i16(mut u_poly[..])
+	subtle.zeroize_i16(mut s_poly[..])
+	subtle.zeroize_i16(mut v[..])
+	subtle.zeroize_i16(mut w[..])
 	return m
 }

@@ -1,13 +1,13 @@
 module mlkem
 
 import crypto.rand
-import crypto.sha3
 import vpqc.subtle
 
 // EncapsulationKey holds a validated FIPS 203 ML-KEM encapsulation (public) key.
 pub struct EncapsulationKey {
-	kind Kind
-	raw  []u8
+	kind      Kind
+	raw       []u8
+	validated bool
 }
 
 // DecapsulationKey holds a FIPS 203 ML-KEM decapsulation (private) key.
@@ -42,12 +42,14 @@ pub fn encapsulation_key_from_bytes(kind Kind, raw []u8) !EncapsulationKey {
 	if raw.len != expected_len {
 		return error('mlkem: invalid encapsulation key length ${raw.len} for ${kind.name()}, expected ${expected_len}')
 	}
+	mut tmp := [256]i16{}
 	for i in 0 .. p.k {
-		_ = byte_decode_12_checked(raw[384 * i..384 * (i + 1)])!
+		byte_decode_12_checked_into(raw[384 * i..384 * (i + 1)], mut tmp)!
 	}
 	return EncapsulationKey{
-		kind: kind
-		raw:  raw.clone()
+		kind:      kind
+		raw:       raw.clone()
+		validated: true
 	}
 }
 
@@ -104,11 +106,15 @@ pub fn decapsulation_key_from_bytes(kind Kind, raw []u8) !DecapsulationKey {
 	h_end := h_start + 32
 
 	ek_bytes := raw[ek_start..ek_end]
-	_ = encapsulation_key_from_bytes(kind, ek_bytes)!
+	mut tmp := [256]i16{}
+	for i in 0 .. p.k {
+		byte_decode_12_checked_into(ek_bytes[384 * i..384 * (i + 1)], mut tmp)!
+	}
 
-	computed_h := sha3.sum256(ek_bytes)
+	mut computed_h := [32]u8{}
+	sha3_256_into(ek_bytes, mut computed_h[..])
 	stored_h := raw[h_start..h_end]
-	if subtle.constant_time_compare(computed_h, stored_h) != 1 {
+	if subtle.constant_time_compare(computed_h[..], stored_h) != 1 {
 		return error('mlkem: decapsulation key failed H(ek) consistency check')
 	}
 	return DecapsulationKey{
@@ -143,17 +149,19 @@ pub fn keygen_derand(kind Kind, d []u8, z []u8) !(EncapsulationKey, Decapsulatio
 	defer {
 		subtle.zeroize(mut dk_pke)
 	}
-	h_ek := sha3.sum256(ek_pke)
+	mut h_ek := [32]u8{}
+	sha3_256_into(ek_pke, mut h_ek[..])
 
 	mut dk := []u8{cap: 768 * p.k + 96}
 	dk << dk_pke
 	dk << ek_pke
-	dk << h_ek
+	dk << h_ek[..]
 	dk << z
 
 	ek := EncapsulationKey{
-		kind: kind
-		raw:  ek_pke
+		kind:      kind
+		raw:       ek_pke
+		validated: true
 	}
 	dec_key := DecapsulationKey{
 		kind: kind
@@ -183,28 +191,20 @@ pub fn encaps_derand(ek &EncapsulationKey, m []u8) !([]u8, []u8) {
 	if ek.raw.len != 384 * p.k + 32 {
 		return error('mlkem: invalid encapsulation key length ${ek.raw.len}')
 	}
-	// Re-validate encapsulation key modulus bounds before encrypting.
-	for i in 0 .. p.k {
-		_ = byte_decode_12_checked(ek.raw[384 * i..384 * (i + 1)])!
-	}
 
-	h_ek := sha3.sum256(ek.raw)
-	mut g_in := []u8{cap: 64}
-	g_in << m
-	g_in << h_ek
-	mut kr := sha3.sum512(g_in)
+	mut h_ek := [32]u8{}
+	sha3_256_into(ek.raw, mut h_ek[..])
+	mut kr := [64]u8{}
+	sha3_512_pair(m, h_ek[..], mut kr)
 	defer {
-		subtle.zeroize(mut g_in)
-		subtle.zeroize(mut kr)
+		subtle.zeroize_fixed64(mut kr)
 	}
 
 	k_shared := kr[..32].clone()
-	mut r := kr[32..64].clone()
-	defer {
-		subtle.zeroize(mut r)
-	}
+	r := unsafe { kr[32..64] }
 
-	ct := kpke_encrypt(ek.raw, m, r, p)!
+	// Skip redundant ek modulus re-check when ek was already validated at construction.
+	ct := kpke_encrypt_checked(ek.raw, m, r, p, !ek.validated)!
 	return ct, k_shared
 }
 
@@ -230,32 +230,25 @@ pub fn decaps(dk &DecapsulationKey, ciphertext []u8) ![]u8 {
 	z := dk.raw[768 * p.k + 64..768 * p.k + 96]
 
 	mut m_prime := kpke_decrypt(dk_pke, ciphertext, p)
-	mut g_in := []u8{cap: 64}
-	g_in << m_prime
-	g_in << h_ek
-	mut kr := sha3.sum512(g_in)
+	mut kr := [64]u8{}
+	sha3_512_pair(m_prime, h_ek, mut kr)
 
-	mut k_prime := kr[..32].clone()
-	mut r_prime := kr[32..64].clone()
+	k_prime := unsafe { kr[..32] }
+	r_prime := unsafe { kr[32..64] }
 
-	mut j_in := []u8{cap: 32 + ciphertext.len}
-	j_in << z
-	j_in << ciphertext
-	mut k_bar := sha3.shake256(j_in, shared_secret_size)
+	mut k_bar := [32]u8{}
+	shake256_pair_into(z, ciphertext, mut k_bar[..])
 	defer {
 		subtle.zeroize(mut m_prime)
-		subtle.zeroize(mut g_in)
-		subtle.zeroize(mut kr)
-		subtle.zeroize(mut k_prime)
-		subtle.zeroize(mut r_prime)
-		subtle.zeroize(mut j_in)
-		subtle.zeroize(mut k_bar)
+		subtle.zeroize_fixed64(mut kr)
+		subtle.zeroize_fixed32(mut k_bar)
 	}
 
-	c_prime := kpke_encrypt(ek_pke, m_prime, r_prime, p)!
+	// `ek_pke` inside a validated `DecapsulationKey` has already passed modulus bounds.
+	c_prime := kpke_encrypt_checked(ek_pke, m_prime, r_prime, p, false)!
 
 	eq := subtle.constant_time_compare(ciphertext, c_prime)
-	mut out := k_bar.clone()
+	mut out := k_bar[..].clone()
 	subtle.constant_time_copy(eq, mut out, k_prime)
 	return out
 }

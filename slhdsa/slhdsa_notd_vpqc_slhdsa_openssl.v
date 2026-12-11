@@ -1,8 +1,7 @@
 module slhdsa
 
-const disabled_provider_err = 'slhdsa: OpenSSL 3.5+ FFI provider is not enabled in Pure-V builds; only SLH-DSA-SHAKE-128f and SLH-DSA-SHAKE-128s are available in Pure V without `-d vpqc_slhdsa_openssl`'
-
-// PrivateKey wraps a Pure-V FIPS 205 SLH-DSA keypair (`SLH-DSA-SHAKE-128f`/`128s`) with zero `-lcrypto` linkage.
+// PrivateKey wraps a Pure-V FIPS 205 SLH-DSA keypair across all 12 standardized
+// parameter sets with zero `-lcrypto` linkage.
 pub struct PrivateKey {
 	kind Kind
 mut:
@@ -10,7 +9,8 @@ mut:
 	freed bool
 }
 
-// PublicKey wraps a Pure-V FIPS 205 SLH-DSA verification key (`SLH-DSA-SHAKE-128f`/`128s`) with zero `-lcrypto` linkage.
+// PublicKey wraps a Pure-V FIPS 205 SLH-DSA verification key across all 12 standardized
+// parameter sets with zero `-lcrypto` linkage.
 pub struct PublicKey {
 	kind Kind
 	pure PurePublicKey
@@ -22,27 +22,23 @@ pub fn has_openssl_provider() bool {
 }
 
 // is_available returns false for the optional OpenSSL 3.5+ FFI provider in default Pure-V builds.
-// Use `is_pure_v_available()` or `is_kind_available(kind)` to check Pure-V `SHAKE-128f`/`128s` support.
+// Use `is_pure_v_available()` or `is_kind_available(kind)` to check Pure-V support.
 pub fn is_available() bool {
 	return false
 }
 
-// is_kind_available returns true for Pure-V `SLH-DSA-SHAKE-128f` and `SLH-DSA-SHAKE-128s` without OpenSSL.
+// is_kind_available returns true for all 12 standardized FIPS 205 SLH-DSA parameter sets in Pure V.
 pub fn is_kind_available(kind Kind) bool {
 	return kind.is_pure_v_supported()
 }
 
-// provider_name returns the active SLH-DSA backend identifier (`pure-v-shake128`).
+// provider_name returns the active SLH-DSA backend identifier (`pure-v-fips205`).
 pub fn provider_name() string {
-	return 'pure-v-shake128'
+	return 'pure-v-fips205'
 }
 
-// generate creates a Pure-V SLH-DSA keypair for `shake_128f`/`shake_128s`, or returns an explicit
-// capability error for variants requiring `-d vpqc_slhdsa_openssl`.
+// generate creates a Pure-V SLH-DSA keypair for any of the 12 standardized FIPS 205 variants.
 pub fn generate(kind Kind) !PrivateKey {
-	if !kind.is_pure_v_supported() {
-		return error(disabled_provider_err)
-	}
 	pure := pure_generate(kind)!
 	return PrivateKey{
 		kind: kind
@@ -50,12 +46,8 @@ pub fn generate(kind Kind) !PrivateKey {
 	}
 }
 
-// from_seed deterministically derives a Pure-V SLH-DSA keypair from `3 * n` seed bytes for
-// `shake_128f`/`shake_128s`, or returns an explicit capability error for other variants.
+// from_seed deterministically derives a Pure-V SLH-DSA keypair from `3 * n` seed bytes.
 pub fn from_seed(seed []u8, kind Kind) !PrivateKey {
-	if !kind.is_pure_v_supported() {
-		return error(disabled_provider_err)
-	}
 	pure := pure_from_seed(seed, kind)!
 	return PrivateKey{
 		kind: kind
@@ -63,11 +55,8 @@ pub fn from_seed(seed []u8, kind Kind) !PrivateKey {
 	}
 }
 
-// private_key_from_bytes decodes a `4 * n` byte Pure-V SLH-DSA private key for `shake_128f`/`shake_128s`.
+// private_key_from_bytes decodes a `4 * n` byte Pure-V SLH-DSA private key.
 pub fn private_key_from_bytes(raw []u8, kind Kind) !PrivateKey {
-	if !kind.is_pure_v_supported() {
-		return error(disabled_provider_err)
-	}
 	pure := pure_private_key_from_bytes(raw, kind)!
 	return PrivateKey{
 		kind: kind
@@ -75,11 +64,8 @@ pub fn private_key_from_bytes(raw []u8, kind Kind) !PrivateKey {
 	}
 }
 
-// public_key_from_bytes decodes a `2 * n` byte Pure-V SLH-DSA public key for `shake_128f`/`shake_128s`.
+// public_key_from_bytes decodes a `2 * n` byte Pure-V SLH-DSA public key.
 pub fn public_key_from_bytes(raw []u8, kind Kind) !PublicKey {
-	if !kind.is_pure_v_supported() {
-		return error(disabled_provider_err)
-	}
 	pure := pure_public_key_from_bytes(raw, kind)!
 	return PublicKey{
 		kind: kind

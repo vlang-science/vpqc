@@ -1,5 +1,6 @@
 module migration
 
+import encoding.base64
 import json2
 import os
 
@@ -162,4 +163,123 @@ fn test_rsa_variants_and_non_false_positive_regression() {
 	assert report.summary.quantum_weakened >= 1
 	assert report.summary.pqc_standardized >= 2
 	assert report.summary.migration_required == true
+}
+
+fn der_tlv(tag u8, content []u8) []u8 {
+	mut out := []u8{cap: 4 + content.len}
+	out << tag
+	if content.len < 128 {
+		out << u8(content.len)
+	} else if content.len <= 255 {
+		out << u8(0x81)
+		out << u8(content.len)
+	} else {
+		out << u8(0x82)
+		out << u8(content.len >> 8)
+		out << u8(content.len)
+	}
+	out << content
+	return out
+}
+
+fn der_seq(children ...[]u8) []u8 {
+	mut body := []u8{}
+	for c in children {
+		body << c
+	}
+	return der_tlv(0x30, body)
+}
+
+fn der_oid(arcs []u64) []u8 {
+	mut val := []u8{}
+	first := arcs[0] * 40 + arcs[1]
+	val << u8(first)
+	for i in 2 .. arcs.len {
+		mut v := arcs[i]
+		mut enc := []u8{}
+		enc << u8(v & 0x7f)
+		v >>= 7
+		for v > 0 {
+			enc << u8((v & 0x7f) | 0x80)
+			v >>= 7
+		}
+		for j := enc.len - 1; j >= 0; j-- {
+			val << enc[j]
+		}
+	}
+	return der_tlv(0x06, val)
+}
+
+fn to_pem_block(label string, der []u8) string {
+	b64 := base64.encode(der)
+	return '-----BEGIN ${label}-----\n${b64}\n-----END ${label}-----\n'
+}
+
+fn test_x509_pem_csr_der_oid_scanning_and_bounds() {
+	// Classical RSA + sha256WithRSAEncryption DER certificate-like structure
+	rsa_oid := der_oid([u64(1), 2, 840, 113549, 1, 1, 1])
+	rsa_sha256_oid := der_oid([u64(1), 2, 840, 113549, 1, 1, 11])
+	rsa_der := der_seq(der_seq(rsa_oid), der_seq(rsa_sha256_oid))
+
+	// ECDSA P-256 + Ed25519 CSR-like structure
+	ec_oid := der_oid([u64(1), 2, 840, 10045, 2, 1])
+	p256_oid := der_oid([u64(1), 2, 840, 10045, 3, 1, 7])
+	ed25519_oid := der_oid([u64(1), 3, 101, 112])
+	ec_csr_der := der_seq(der_seq(ec_oid, p256_oid), der_seq(ed25519_oid))
+
+	// PQC NIST FIPS 203/204/205 OIDs (ML-KEM-768, ML-DSA-65, SLH-DSA-SHA2-128f)
+	mlkem768_oid := der_oid([u64(2), 16, 840, 1, 101, 3, 4, 4, 2])
+	mldsa65_oid := der_oid([u64(2), 16, 840, 1, 101, 3, 4, 3, 18])
+	slh128f_oid := der_oid([u64(2), 16, 840, 1, 101, 3, 4, 3, 21])
+	pqc_der := der_seq(der_seq(mlkem768_oid), der_seq(mldsa65_oid), der_seq(slh128f_oid))
+
+	rsa_findings := scan_der_certificate('rsa.der', rsa_der) or { panic(err) }
+	assert rsa_findings.len == 2
+	assert rsa_findings[0].classification == 'quantum-vulnerable'
+
+	pqc_findings := scan_x509_pem('pqc.pem', to_pem_block('CERTIFICATE', pqc_der)) or {
+		panic(err)
+	}
+	assert pqc_findings.len == 3
+	for f in pqc_findings {
+		assert f.classification == 'pqc-standardized'
+	}
+
+	// Scan directory containing .crt, .csr, .der, and .pem files
+	tmp_dir := os.join_path(os.temp_dir(), 'vpqc_x509_scan_test')
+	os.rmdir_all(tmp_dir) or {}
+	os.mkdir_all(tmp_dir) or { panic(err) }
+	defer {
+		os.rmdir_all(tmp_dir) or {}
+	}
+	os.write_file(os.join_path(tmp_dir, 'server.crt'), to_pem_block('CERTIFICATE', rsa_der)) or {
+		panic(err)
+	}
+	os.write_file(os.join_path(tmp_dir, 'client.csr'), to_pem_block('CERTIFICATE REQUEST',
+		ec_csr_der)) or { panic(err) }
+	os.write_file(os.join_path(tmp_dir, 'pqc.pem'), to_pem_block('CERTIFICATE', pqc_der)) or {
+		panic(err)
+	}
+	os.write_file_array(os.join_path(tmp_dir, 'leaf.der'), rsa_der) or { panic(err) }
+
+	report := scan_directory(tmp_dir, 100) or { panic(err) }
+	assert report.summary.files_scanned == 4
+	assert report.summary.quantum_vulnerable >= 7
+	assert report.summary.pqc_standardized == 3
+	assert report.summary.migration_required == true
+
+	// Bounds & malformed DER checks
+	if _ := scan_der_certificate('indef.der', [u8(0x30), 0x80, 0x00, 0x00]) {
+		assert false, 'indefinite DER length must be rejected'
+	}
+	if _ := scan_der_certificate('trunc.der', [u8(0x30), 0x10, 0x06, 0x01]) {
+		assert false, 'truncated DER must be rejected'
+	}
+	mut deep_der := rsa_oid.clone()
+	for _ in 0 .. max_der_depth + 3 {
+		deep_der = der_seq(deep_der)
+	}
+	if _ := scan_der_certificate('deep.der', deep_der) {
+		assert false, 'excessive DER nesting depth must be rejected'
+	}
 }

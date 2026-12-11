@@ -46,6 +46,14 @@ const fips204_kats = [
 		pk_sha256:  'ed9ad798178aca566a43a13f62a543d2813ce0a25cf64f0c9b434621c4196d1f'
 		sig_sha256: '4b13f48b7cc3d2285818cd0a245f615b63980661fcf2d03bc2fb82232eab8c2a'
 	},
+	DsaKat{
+		kind:       .ml_dsa_87
+		seed_hex:   'a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf'
+		msg_hex:    '00112233445566778899aabbccddeeff0123456789abcdef0123456789abcdef'
+		context:    'vpqc-mldsa87'
+		pk_sha256:  '5c7f78c4e81b02501828895ff61f0bc5d8ebcd104a13e10966a5679a41aee19e'
+		sig_sha256: 'bb80a50f7f1cc0258ccdd2101396c86586722fe539560e6830b956d921a2ded7'
+	},
 ]
 
 fn test_fips204_kats_and_roundtrip() {
@@ -135,4 +143,46 @@ fn test_context_and_length_validation() {
 		assert false, 'invalid private key length must be rejected'
 	}
 	sk.zeroize()
+}
+
+fn test_private_key_zeroize_wipes_internal_material_and_blocks_ops() {
+	seed := hex.decode('7f9c2ba4e88f827d616045507605853ed73b8093f6efbc88eb1a6eacfa66ef26') or {
+		panic(err)
+	}
+	mut sk := from_seed(seed, .ml_dsa_44) or { panic(err) }
+	assert sk.inner.seed() == seed
+	assert !sk.is_zeroized()
+
+	sk.zeroize()
+	assert sk.is_zeroized()
+
+	// Verify internal backing storage of `sk.inner` is genuinely zeroed, not just a cloned copy.
+	assert sk.inner.seed() == []u8{len: 32}
+	raw_ptr := &u8(&sk.inner)
+	raw_len := int(sizeof(sk.inner))
+	for i in 0 .. raw_len {
+		b := unsafe { raw_ptr[i] }
+		assert b == 0, 'byte ${i} of zeroized ML-DSA inner struct was not zeroed'
+	}
+
+	// Idempotent second zeroize call must succeed safely.
+	sk.zeroize()
+
+	// All key-using operations must fail after zeroization.
+	msg := 'after zeroize'.bytes()
+	if _ := sk.public_key() {
+		assert false, 'public_key() must fail after zeroize'
+	}
+	if _ := sk.bytes() {
+		assert false, 'bytes() must fail after zeroize'
+	}
+	if _ := sk.seed() {
+		assert false, 'seed() must fail after zeroize'
+	}
+	if _ := sk.sign(msg) {
+		assert false, 'sign() must fail after zeroize'
+	}
+	if _ := sk.sign_mu([]u8{len: 64}, []u8{len: 32}) {
+		assert false, 'sign_mu() must fail after zeroize'
+	}
 }

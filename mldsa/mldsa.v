@@ -94,9 +94,9 @@ pub:
 
 // PrivateKey wraps a validated FIPS 204 ML-DSA signing key.
 pub struct PrivateKey {
-	kind  Kind
-	inner stdmldsa.PrivateKey
+	kind Kind
 mut:
+	inner    stdmldsa.PrivateKey
 	zeroized bool
 }
 
@@ -227,16 +227,15 @@ pub fn (sk &PrivateKey) sign_mu(mu []u8, rnd []u8) ![]u8 {
 	return sk.inner.sign_mu(mu, rnd)
 }
 
-// zeroize marks the private key handle as wiped so further signing or export calls fail,
-// and wipes an exported copy of its key bytes.
+// zeroize wipes the underlying private key structure in place using volatile writes
+// and marks the key handle as zeroized so further operations fail.
 pub fn (mut sk PrivateKey) zeroize() {
 	if sk.zeroized {
 		return
 	}
-	mut b := sk.inner.bytes()
-	subtle.zeroize(mut b)
-	mut s := sk.inner.seed()
-	subtle.zeroize(mut s)
+	unsafe {
+		subtle.wipe_bytes(&sk.inner, int(sizeof(stdmldsa.PrivateKey)))
+	}
 	sk.zeroized = true
 }
 
