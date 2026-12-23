@@ -54,7 +54,7 @@ linked against OpenSSL < 3.5. To keep Pure-V builds portable and dependency-free
   with zero `-lcrypto` linkage (`has_openssl_provider() == false`).
 - `slhdsa/slhdsa_d_vpqc_slhdsa_openssl.v` (`-d vpqc_slhdsa_openssl`): exposes optional OpenSSL
   3.5+ `EVP_PKEY` interop via `x.crypto.slhdsa` for cross-provider validation.
-- `tools/check_isolation.py` enforces this boundary in CI.
+- `tools/check_isolation.vsh` enforces this boundary in CI.
 
 ## 5. Community Attribution & Scope Separation
 

@@ -19,8 +19,8 @@ Closes #
 - [ ] Production randomness uses `crypto.rand.bytes`; sensitive ephemeral buffers use `zeroize`.
 
 ## Verification Checklist
-- [ ] `python3 tools/check_isolation.py --root .` passes
-- [ ] `python3 tools/audit_public_docs.py --root . --summary` reports `missing_public_docs=0`
+- [ ] `v run tools/check_isolation.vsh --root .` passes
+- [ ] `v run tools/audit_public_docs.vsh --root . --summary` reports `missing_public_docs=0`
 - [ ] `v -no-parallel -cc gcc fmt -verify .` passes
 - [ ] `v check-md -hide-warnings` passes on modified Markdown files
 - [ ] `node --test .github/danger/dangerfile.test.mjs` passes

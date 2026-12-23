@@ -21,7 +21,7 @@ cryptographic boundary** of the Vlang Science ecosystem (`ADR-001`, `ADR-004`).
   builds without `-d vpqc_slhdsa_openssl` MUST compile with zero `-lcrypto` linkage.
 - **NEVER** enable draft or custom cryptographic constructions (`draft-ietf-hpke-pq`, `vpqc.hybrid`,
   `vpqc.envelope`) as production defaults; keep them behind `allow_experimental_unaudited: true`.
-- Run `python3 tools/check_isolation.py` before every commit or PR.
+- Run `v run tools/check_isolation.vsh` before every commit or PR.
 
 ---
 
@@ -41,7 +41,7 @@ cryptographic boundary** of the Vlang Science ecosystem (`ADR-001`, `ADR-004`).
 | `migration/` | NIST IR 8547 / SP 800-227 inventory + X.509/PEM/CSR/DER scanner | Bounded `scan_directory` + V remediation snippets |
 | `examples/` | 7 self-contained runnable Pure-V examples | Compiled & run by `bin/test` |
 | `benchmarks/` | Reproducible `-prod` benchmark suite & Python/OpenSSL baselines | Never time `v run` |
-| `tools/` | `audit_public_docs.py`, `check_isolation.py`, `verify_cryptography.py` | Enforced in CI |
+| `tools/` | `audit_public_docs.vsh`, `check_isolation.vsh`, `extract_acvp_mlkem.vsh`, `verify_cryptography.py` | Enforced in CI |
 | `bin/` | Scoped single-package test & example runner (`bin/test`) | Sequential single-package `v test` invocations |
 | `docs/` | `ARCHITECTURE.md`, `CRYPTO_STANDARDS_AUDIT.md`, `EXPERT_REVIEW_GATE.md`, `adr/` | |
 | `.github/` | CI workflows (`ci.yml`, `v-lint.yml`, `danger.yml`) & Danger checks | Linked-issue PR policy |

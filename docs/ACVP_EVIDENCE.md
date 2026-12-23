@@ -17,7 +17,7 @@ audit, and nothing here makes `vpqc` production-ready. The Pre-Audit Notice in
 | EncapDecap file | `gen-val/json-files/ML-KEM-encapDecap-FIPS203/internalProjection.json` |
 | ACVP `vsId` | 42 (keyGen), 42 (encapDecap) |
 | Extraction date | 2026-12-11 |
-| Extractor | `tools/extract_acvp_mlkem.py` |
+| Extractor | `tools/extract_acvp_mlkem.vsh` |
 
 The upstream `internalProjection.json` files merge the ACVP prompt and the
 expected results per test case, so every expected byte in the vendored corpus
@@ -56,7 +56,7 @@ e49f41095056626129672e17f9b84536faac793e4e4efe028ec3f8ab6acbd44d  acvp_ml_kem_76
 Regeneration (downloads the pinned upstream files):
 
 ```bash
-python3 tools/extract_acvp_mlkem.py
+v run tools/extract_acvp_mlkem.vsh
 ```
 
 ## How the corpus is enforced

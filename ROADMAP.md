@@ -3,7 +3,7 @@
 ## `v0.1.0` — Foundation & NIST PQC Standards (Released Locally)
 
 - [x] **Cryptographic Isolation (`ADR-001`, `ADR-004`):** `dependencies: []` enforced via
-      `tools/check_isolation.py` and CI.
+      `tools/check_isolation.vsh` and CI.
 - [x] **`vpqc.subtle`:** Constant-time primitives + C volatile/barrier `zeroize` preventing
       dead-store elimination.
 - [x] **`vpqc.mlkem`:** Pure-V FIPS 203 (`ML-KEM-512`, `768`, `1024`) with implicit rejection,

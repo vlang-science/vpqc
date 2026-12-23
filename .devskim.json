@@ -5,7 +5,7 @@
     "**/examples/**",
     "**/benchmarks/**",
     "**/tools/verify_cryptography.py",
-    "**/tools/extract_acvp_mlkem.py",
+    "**/tools/extract_acvp_mlkem.vsh",
     "**/mlkem/testdata/**",
     "**/megalinter-reports/**",
     "**/.github/workflows/todo.yml",

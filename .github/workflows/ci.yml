@@ -77,8 +77,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Setup V
+        uses: vlang/setup-v@39e85ebb450a46c4411a8c23f3fd241e354bdc62
+        with:
+          version: d2b01321dec1f438454c0f9cd3c19784381e1564
       - name: Enforce strict isolation
-        run: python3 tools/check_isolation.py --root .
+        run: v run tools/check_isolation.vsh --root .
 
   run-tests-on-linux:
     needs: [changes, isolation]
@@ -103,7 +107,7 @@ jobs:
       - name: Setup V
         uses: vlang/setup-v@39e85ebb450a46c4411a8c23f3fd241e354bdc62
         with:
-          version: 60dc7622e6bc12996707172281b0e2dc8ee8445a
+          version: d2b01321dec1f438454c0f9cd3c19784381e1564
 
       - name: Move VPQC source code to V Modules
         run: |
@@ -142,7 +146,7 @@ jobs:
       - name: Setup V
         uses: vlang/setup-v@39e85ebb450a46c4411a8c23f3fd241e354bdc62
         with:
-          version: 60dc7622e6bc12996707172281b0e2dc8ee8445a
+          version: d2b01321dec1f438454c0f9cd3c19784381e1564
 
       - name: Install Valgrind
         run: |

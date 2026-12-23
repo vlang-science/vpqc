@@ -37,4 +37,4 @@ vlang-science/vtl
 ## Consequences
 
 - `vpqc` remains auditable with zero numerical/GPU/Python dependencies.
-- CI enforces this boundary via `tools/check_isolation.py`.
+- CI enforces this boundary via `tools/check_isolation.vsh`.

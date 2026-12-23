@@ -107,8 +107,8 @@ v install https://github.com/vlang-science/vpqc
 Run scoped single-package tests and examples from `~/.vmodules`:
 
 ```bash
-python3 vpqc/tools/check_isolation.py --root vpqc
-python3 vpqc/tools/audit_public_docs.py --root vpqc --summary
+v run vpqc/tools/check_isolation.vsh --root vpqc
+v run vpqc/tools/audit_public_docs.vsh --root vpqc --summary
 python3 vpqc/tools/verify_cryptography.py
 ./vpqc/bin/test
 ```

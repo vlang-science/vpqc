@@ -71,7 +71,7 @@ standards-compliance and API-safety issues** in `v0.3.0`, all remediated in `v0.
 
 ## 3. Isolation & Side-Channel Verification Evidence (`2026-12-11`)
 
-- **Zero External Dependencies:** `v.mod` declares `dependencies: []`; `tools/check_isolation.py`
+- **Zero External Dependencies:** `v.mod` declares `dependencies: []`; `tools/check_isolation.vsh`
   passed (`0` forbidden `vsl`/`vtl`/`vql` imports, `x.crypto.slhdsa` isolated to
   `slhdsa/slhdsa_d_vpqc_slhdsa_openssl.v`).
 - **Zero `libcrypto` Linkage in Default Build:** `ldd` on compiled Pure-V binary confirmed
@@ -79,7 +79,7 @@ standards-compliance and API-safety issues** in `v0.3.0`, all remediated in `v0.
 - **Differential & OpenSSL `4.1.1` Verification:** `tools/verify_cryptography.py` passed live
   `EVP_PKEY` KATs for `ML-KEM-512/768/1024`, `ML-DSA-44/65/87`, all 12 `SLH-DSA` parameter sets,
   X25519 + X-Wing + `vpqc` combiners, and RFC 9180 Appendix A.1.1.
-- **Public Docs & Formatting:** `audit_public_docs.py --summary` reported `missing_public_docs=0`;
+- **Public Docs & Formatting:** `audit_public_docs.vsh --summary` reported `missing_public_docs=0`;
   `v fmt -verify` and `v check-md -hide-warnings` exited `0`.
 - **Expert Review Gate:** `v1.0.0` production certification remains explicitly **blocked** per
   [`docs/EXPERT_REVIEW_GATE.md`](EXPERT_REVIEW_GATE.md).
