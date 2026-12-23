@@ -8,12 +8,3 @@ updates:
       github-actions:
         patterns:
           - "*"
-
-  - package-ecosystem: npm
-    directory: /.github/danger
-    schedule:
-      interval: weekly
-    groups:
-      danger-npm:
-        patterns:
-          - "*"
