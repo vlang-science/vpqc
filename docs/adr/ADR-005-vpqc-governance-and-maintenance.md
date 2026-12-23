@@ -21,7 +21,7 @@ disclosure and CVE process before public creation on GitHub.
 4. **Security Disclosure:** Private GitHub Security Advisories and CVE coordination documented
    in `SECURITY.md`.
 5. **PR Governance:** Enforces Danger.js linked-issue checks
-   (`.github/danger/danger-core.mjs`), `tools/check_isolation.py`, `tools/audit_public_docs.py`
+   (`.github/danger/danger-core.mjs`), `tools/check_isolation.vsh`, `tools/audit_public_docs.vsh`
    (`missing_public_docs=0`), `v fmt -verify`, and `v check-md`.
 6. **Creation Gate:** `gh repo create vlang-science/vpqc` is blocked until ADRs, maintenance
    model, local verification suite, and Stage 3 Gate 2 independent review all pass.

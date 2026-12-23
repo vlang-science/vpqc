@@ -15,5 +15,5 @@ Reproducible benchmark suite for `vpqc` (`ML-KEM`, `ML-DSA`, Pure-V `SLH-DSA`,
 ```bash
 VJOBS=1 v -no-parallel -cc gcc -prod -no-prod-options -cflags -O3 -cflags -fno-lto \
   -o /tmp/vpqc_bench ./vpqc/benchmarks/vpqc_bench.v
-python3 ./vpqc/benchmarks/run_benchmarks.py --binary /tmp/vpqc_bench
+v run ./vpqc/benchmarks/run_benchmarks.vsh --binary /tmp/vpqc_bench
 ```

@@ -183,7 +183,7 @@ export function evaluatePr({ pr, git, config = VPQC_DANGER_CONFIG }, { fail, war
 	}
 	if (nonTestVFiles.length > 0) {
 		message(
-			'Reminder: run `python3 tools/check_isolation.py`, `python3 tools/audit_public_docs.py --summary` (`missing_public_docs=0`), and `v fmt -verify` locally.'
+			'Reminder: run `v run tools/check_isolation.vsh`, `v run tools/audit_public_docs.vsh --summary` (`missing_public_docs=0`), and `v fmt -verify` locally.'
 		);
 	}
 }

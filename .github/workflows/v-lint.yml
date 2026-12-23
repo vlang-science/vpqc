@@ -31,18 +31,18 @@ jobs:
           persist-credentials: false
           path: vpqc
 
-      - name: Audit public documentation
-        run: python3 vpqc/tools/audit_public_docs.py --root vpqc --summary
-
-      - name: Check isolation and shell syntax
-        run: |
-          python3 vpqc/tools/check_isolation.py --root vpqc
-          bash -n vpqc/bin/test
-
       - name: Setup V
         uses: vlang/setup-v@39e85ebb450a46c4411a8c23f3fd241e354bdc62
         with:
-          version: 60dc7622e6bc12996707172281b0e2dc8ee8445a
+          version: d2b01321dec1f438454c0f9cd3c19784381e1564
+
+      - name: Audit public documentation
+        run: v run vpqc/tools/audit_public_docs.vsh --root vpqc --summary
+
+      - name: Check isolation and shell syntax
+        run: |
+          v run vpqc/tools/check_isolation.vsh --root vpqc
+          bash -n vpqc/bin/test
 
       - name: Setup VPQC as V module
         run: |

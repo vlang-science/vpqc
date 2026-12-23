@@ -16,8 +16,8 @@ cryptography, all contributions follow strict issue-first, isolation, and verifi
 Run all checks from `~/.vmodules`:
 
 ```bash
-python3 vpqc/tools/check_isolation.py --root vpqc
-python3 vpqc/tools/audit_public_docs.py --root vpqc --summary
+v run vpqc/tools/check_isolation.vsh --root vpqc
+v run vpqc/tools/audit_public_docs.vsh --root vpqc --summary
 python3 vpqc/tools/verify_cryptography.py
 node --test vpqc/.github/danger/dangerfile.test.mjs
 v -no-parallel -cc gcc fmt -verify ./vpqc
