@@ -17,6 +17,8 @@ fn test_classify_algorithm_categories() {
 
 	x := classify_algorithm('x.crypto.curve25519') or { panic('expected classification') }
 	assert x.classification == .quantum_vulnerable
+	x2 := classify_algorithm('crypto.x25519') or { panic('expected classification') }
+	assert x2.classification == .quantum_vulnerable
 
 	aes128 := classify_algorithm('AES-128') or { panic('expected classification') }
 	assert aes128.classification == .quantum_weakened

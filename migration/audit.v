@@ -181,7 +181,7 @@ const pattern_rules = [
 		v_snippet:      'import vpqc.mldsa // sk := mldsa.generate(.ml_dsa_65)!'
 	},
 	PatternRule{
-		tokens:         ['x.crypto.curve25519', 'curve25519', 'x25519', 'x448']
+		tokens:         ['crypto.x25519', 'x.crypto.curve25519', 'curve25519', 'x25519', 'x448']
 		primitive:      'X25519/Curve25519'
 		classification: .quantum_vulnerable
 		nist_reference: 'NIST IR 8547 / NIST SP 800-227'

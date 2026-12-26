@@ -26,10 +26,10 @@
 // must reproduce the committed corpus byte-for-byte; the SHA-256 of each
 // output is printed and recorded in `docs/ACVP_EVIDENCE.md`.
 import crypto.sha256
+import json2
 import net.http
 import os
 import strings
-import x.json2
 
 const pinned_commit = 'c719d09ba78c58c8a2083f0967c23fafb2e088bc'
 const base_url = 'https://raw.githubusercontent.com/usnistgov/ACVP-Server/${pinned_commit}/gen-val/json-files'

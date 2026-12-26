@@ -4,8 +4,8 @@ import crypto.aes
 import crypto.hmac
 import crypto.rand
 import crypto.sha256
+import crypto.x25519
 import x.crypto.chacha20poly1305
-import x.crypto.curve25519
 import vpqc.hybrid
 import vpqc.mlkem
 import vpqc.subtle
@@ -170,11 +170,7 @@ fn dhkem_public_from_scalar(scalar []u8) ![]u8 {
 	if subtle.constant_time_is_zero(scalar) == 1 {
 		return error('hpke: X25519 scalar cannot be all zeros')
 	}
-	mut sk_work := scalar.clone()
-	defer {
-		subtle.zeroize(mut sk_work)
-	}
-	return curve25519.x25519(mut sk_work, x25519_base_point)
+	return x25519.x25519(scalar, x25519_base_point)
 }
 
 fn dhkem_shared(scalar []u8, peer_pk []u8) ![]u8 {
@@ -187,11 +183,7 @@ fn dhkem_shared(scalar []u8, peer_pk []u8) ![]u8 {
 	if subtle.constant_time_is_zero(peer_pk) == 1 {
 		return error('hpke: X25519 public key is all zeros')
 	}
-	mut sk_work := scalar.clone()
-	defer {
-		subtle.zeroize(mut sk_work)
-	}
-	ss := curve25519.x25519(mut sk_work, peer_pk)!
+	ss := x25519.x25519(scalar, peer_pk)!
 	if subtle.constant_time_is_zero(ss) == 1 {
 		return error('hpke: X25519 produced an all-zero shared secret')
 	}

@@ -5,7 +5,7 @@ module mlkem
 // and all 12-bit decode inputs c in 0..4095.
 const barrett_compress_m = u64(20642679)
 
-@[inline]
+@[inline; noalloc]
 fn compress_coeff(d int, x i16) u16 {
 	norm := u64(normalize_q(x))
 	mask := (u64(1) << u64(d)) - 1
@@ -13,18 +13,18 @@ fn compress_coeff(d int, x i16) u16 {
 	return u16(((val * barrett_compress_m) >> 36) & mask)
 }
 
-@[inline]
+@[inline; noalloc]
 fn decompress_coeff(d int, y u16) i16 {
 	return i16(((u64(y) * u64(q)) + (u64(1) << u64(d - 1))) >> u64(d))
 }
 
-@[inline]
+@[inline; noalloc]
 fn barrett_mod_q_u12(c u16) i16 {
 	q_hat := (u64(c) * barrett_compress_m) >> 36
 	return i16(u64(c) - q_hat * u64(q))
 }
 
-@[direct_array_access]
+@[direct_array_access; noalloc]
 fn byte_encode_12_into(mut out []u8, off int, poly &[256]i16) {
 	for i in 0 .. 128 {
 		t0 := u16(normalize_q(poly[2 * i]))
@@ -45,7 +45,7 @@ fn byte_encode_12(poly Poly) []u8 {
 
 // Decodes 384 bytes into 256 12-bit integers reduced mod q in constant time
 // (FIPS 203 Alg. 6 for dk_pke).
-@[direct_array_access]
+@[direct_array_access; noalloc]
 fn byte_decode_12_into(bytes []u8, mut out [256]i16) {
 	for i in 0 .. 128 {
 		b0 := u16(bytes[3 * i])
@@ -66,7 +66,7 @@ fn byte_decode_12(bytes []u8) Poly {
 }
 
 // Decodes 384 bytes from a previously validated encapsulation key where all coefficients < 3329.
-@[direct_array_access]
+@[direct_array_access; noalloc]
 fn byte_decode_12_unchecked_into(bytes []u8, mut out [256]i16) {
 	for i in 0 .. 128 {
 		b0 := u16(bytes[3 * i])
@@ -105,7 +105,7 @@ fn byte_decode_12_checked(bytes []u8) !Poly {
 	return out
 }
 
-@[direct_array_access]
+@[direct_array_access; noalloc]
 fn poly_compress_encode_into(d int, mut out []u8, off int, poly &[256]i16) {
 	match d {
 		1 {
@@ -189,7 +189,7 @@ fn poly_compress_encode(d int, poly Poly) []u8 {
 	return out
 }
 
-@[direct_array_access]
+@[direct_array_access; noalloc]
 fn poly_decode_decompress_into(d int, bytes []u8, mut out [256]i16) {
 	match d {
 		1 {

@@ -2,48 +2,51 @@ module subtle
 
 import crypto.subtle as stdsubtle
 
-#include "@VMODROOT/subtle/wipe.h"
-
-// V `0.5.3` maps `uint` directly to C `size_t` (`typedef size_t __v_uint`), matching `size_t len` in `subtle/wipe.h` without triggering `usize` deprecation warnings.
-fn C.vpqc_explicit_zeroize(ptr voidptr, len uint)
-
 // wipe_bytes overwrites `len` bytes starting at `ptr` with zeros using volatile writes
-// and a compiler memory barrier to prevent dead-store elimination.
+// via `crypto.subtle.secure_zero_memory` to prevent dead-store elimination.
 @[unsafe]
 pub fn wipe_bytes(ptr voidptr, len int) {
 	if ptr == unsafe { nil } || len <= 0 {
 		return
 	}
-	C.vpqc_explicit_zeroize(ptr, uint(len))
+	unsafe {
+		stdsubtle.secure_zero_memory(ptr, len)
+	}
 }
 
-// zeroize overwrites every byte of `buf` with zero using volatile writes and a
-// compiler memory barrier so optimizing compilers cannot elide the wipe via
+// zeroize overwrites every byte of `buf` with zero using volatile writes via
+// `crypto.subtle.secure_zero` so optimizing compilers cannot elide the wipe via
 // dead-store elimination.
 pub fn zeroize(mut buf []u8) {
 	if buf.len == 0 {
 		return
 	}
-	C.vpqc_explicit_zeroize(buf.data, uint(buf.len))
+	stdsubtle.secure_zero(mut buf)
 }
 
 // zeroize_i16 overwrites every element of `buf` with zero using volatile writes
-// and a compiler memory barrier.
+// via `crypto.subtle.secure_zero_memory`.
 pub fn zeroize_i16(mut buf []i16) {
 	if buf.len == 0 {
 		return
 	}
-	C.vpqc_explicit_zeroize(buf.data, uint(buf.len) * sizeof(i16))
+	unsafe {
+		stdsubtle.secure_zero_memory(buf.data, buf.len * int(sizeof(i16)))
+	}
 }
 
 // zeroize_fixed32 overwrites a 32-byte fixed array with zeros using volatile writes.
 pub fn zeroize_fixed32(mut buf [32]u8) {
-	C.vpqc_explicit_zeroize(&buf[0], uint(32))
+	unsafe {
+		stdsubtle.secure_zero_memory(&buf[0], 32)
+	}
 }
 
 // zeroize_fixed64 overwrites a 64-byte fixed array with zeros using volatile writes.
 pub fn zeroize_fixed64(mut buf [64]u8) {
-	C.vpqc_explicit_zeroize(&buf[0], uint(64))
+	unsafe {
+		stdsubtle.secure_zero_memory(&buf[0], 64)
+	}
 }
 
 // constant_time_byte_eq returns 1 when x == y and 0 otherwise, without secret-dependent branches.

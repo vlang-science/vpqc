@@ -141,25 +141,25 @@ const zetas_mont = [
 // Poly represents a polynomial of degree < 256 over Z_3329.
 type Poly = [256]i16
 
-@[inline]
+@[inline; noalloc]
 fn montgomery_reduce(a i32) i16 {
 	t := i16(a * q_inv)
 	return i16((a - i32(t) * i32(q)) >> 16)
 }
 
-@[inline]
+@[inline; noalloc]
 fn barrett_reduce(a i16) i16 {
 	t := (barrett_v * i32(a) + (i32(1) << 25)) >> 26
 	return i16(i32(a) - t * i32(q))
 }
 
-@[inline]
+@[inline; noalloc]
 fn fqmul(a i16, b i16) i16 {
 	return montgomery_reduce(i32(a) * i32(b))
 }
 
 // Branchlessly maps any i16 into canonical representative [0, q - 1].
-@[inline]
+@[inline; noalloc]
 fn normalize_q(x i16) i16 {
 	mut a := barrett_reduce(x)
 	a += (a >> 15) & i16(q)
@@ -168,7 +168,7 @@ fn normalize_q(x i16) i16 {
 	return a
 }
 
-@[direct_array_access; inline]
+@[direct_array_access; inline; noalloc]
 fn copy_poly(src Poly) Poly {
 	mut out := Poly{}
 	for i in 0 .. n {
@@ -178,7 +178,7 @@ fn copy_poly(src Poly) Poly {
 }
 
 // poly_reduce_inplace normalizes every coefficient of `r` into [0, q - 1] in constant time.
-@[direct_array_access]
+@[direct_array_access; noalloc]
 fn poly_reduce_inplace(mut r [256]i16) {
 	for i in 0 .. n {
 		r[i] = normalize_q(r[i])
@@ -194,7 +194,7 @@ fn poly_reduce(r Poly) Poly {
 }
 
 // poly_add_inplace adds `b` into `a` coefficient-wise with Barrett reduction.
-@[direct_array_access]
+@[direct_array_access; noalloc]
 fn poly_add_inplace(mut a [256]i16, b &[256]i16) {
 	for i in 0 .. n {
 		a[i] = barrett_reduce(a[i] + b[i])
@@ -211,7 +211,7 @@ fn poly_add(a Poly, b Poly) Poly {
 }
 
 // poly_sub_into writes `a - b` coefficient-wise into `out` with Barrett reduction.
-@[direct_array_access]
+@[direct_array_access; noalloc]
 fn poly_sub_into(a &[256]i16, b &[256]i16, mut out [256]i16) {
 	for i in 0 .. n {
 		out[i] = barrett_reduce(a[i] - b[i])
@@ -230,7 +230,7 @@ fn poly_sub(a Poly, b Poly) Poly {
 
 // poly_tomont_inplace converts coefficients in `a` from Montgomery R^-1 factor back to
 // standard domain in place.
-@[direct_array_access]
+@[direct_array_access; noalloc]
 fn poly_tomont_inplace(mut a [256]i16) {
 	for i in 0 .. n {
 		a[i] = fqmul(a[i], mont_r2_mod_q)
@@ -247,7 +247,7 @@ fn poly_tomont(a Poly) Poly {
 }
 
 // ntt_inplace computes the forward Number Theoretic Transform (FIPS 203 Algorithm 9) in place.
-@[direct_array_access]
+@[direct_array_access; noalloc]
 fn ntt_inplace(mut r [256]i16) {
 	mut k := 1
 	mut length := 128
@@ -280,7 +280,7 @@ fn ntt(input Poly) Poly {
 
 // inv_ntt_inplace computes the inverse Number Theoretic Transform (FIPS 203 Algorithm 10)
 // in place, scaling output by R mod q so composition with Montgomery basemul cancels R^-1.
-@[direct_array_access]
+@[direct_array_access; noalloc]
 fn inv_ntt_inplace(mut r [256]i16) {
 	mut k := 127
 	mut length := 2
@@ -313,7 +313,7 @@ fn inv_ntt(input Poly) Poly {
 	return r
 }
 
-@[inline]
+@[inline; noalloc]
 fn basemul_pair(a0 i16, a1 i16, b0 i16, b1 i16, zeta i16) (i16, i16) {
 	mut r0 := fqmul(a1, b1)
 	r0 = fqmul(r0, zeta)
@@ -324,7 +324,7 @@ fn basemul_pair(a0 i16, a1 i16, b0 i16, b1 i16, zeta i16) (i16, i16) {
 }
 
 // poly_basemul_mont_into writes the NTT-domain product `a * b / R mod q` into `r`.
-@[direct_array_access]
+@[direct_array_access; noalloc]
 fn poly_basemul_mont_into(a &[256]i16, b &[256]i16, mut r [256]i16) {
 	for i in 0 .. 64 {
 		z := zetas_mont[64 + i]
@@ -340,7 +340,7 @@ fn poly_basemul_mont_into(a &[256]i16, b &[256]i16, mut r [256]i16) {
 
 // poly_basemul_mont_acc accumulates the NTT-domain product `a * b / R mod q` into `acc`
 // with Barrett reduction.
-@[direct_array_access]
+@[direct_array_access; noalloc]
 fn poly_basemul_mont_acc(mut acc [256]i16, a &[256]i16, b &[256]i16) {
 	for i in 0 .. 64 {
 		z := zetas_mont[64 + i]
