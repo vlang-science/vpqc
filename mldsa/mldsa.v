@@ -227,12 +227,14 @@ pub fn (sk &PrivateKey) sign_mu(mu []u8, rnd []u8) ![]u8 {
 	return sk.inner.sign_mu(mu, rnd)
 }
 
-// zeroize wipes the underlying private key structure in place using volatile writes
-// and marks the key handle as zeroized so further operations fail.
+// zeroize wipes the underlying private key structure (including heap-allocated NTT
+// buffers) in place using volatile writes via `crypto.subtle.secure_zero` and marks
+// the key handle as zeroized so further operations fail.
 pub fn (mut sk PrivateKey) zeroize() {
 	if sk.zeroized {
 		return
 	}
+	sk.inner.zeroize()
 	unsafe {
 		subtle.wipe_bytes(&sk.inner, int(sizeof(stdmldsa.PrivateKey)))
 	}
