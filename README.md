@@ -62,9 +62,9 @@ v install https://github.com/vlang-science/vpqc
 | Package | Standard | Implementation | Default Pure-V |
 |---|---|---|---|
 | `vpqc.subtle` | Constant-time & zeroization | `crypto.subtle`, volatile `wipe_bytes`, `dudect` Welch t-test | Yes |
-| `vpqc.mlkem` | **FIPS 203** (`ML-KEM-512/768/1024`) | Zero-alloc stack SHAKE/NTT, CT Barrett reduction, KATs | Yes |
-| `vpqc.mldsa` | **FIPS 204** (`ML-DSA-44/65/87`) | Pure V wrapper over `x.crypto.mldsa` with key `zeroize` | Yes |
-| `vpqc.slhdsa` | **FIPS 205** (all **12/12** sets) | Pure-V `SHAKE-*` & `SHA2-*` + TreeHash (optional OpenSSL FFI) | Yes (12/12), zero `-lcrypto` |
+| `vpqc.mlkem` | **FIPS 203** (`ML-KEM-512/768/1024`) | 4-way SIMD SHAKE (`simd.U64x4`), zero-alloc NTT, cached `H(ek)`, CT Barrett reduction, ACVP KATs | Yes |
+| `vpqc.mldsa` | **FIPS 204** (`ML-DSA-44/65/87`) | Pure-V SIMD SHAKE (`simd.U64x4`), lazy signed NTT, zero-alloc rejection loop, `x.crypto.mldsa` cross-verified | Yes |
+| `vpqc.slhdsa` | **FIPS 205** (all **12/12** sets) | Pure-V 8-way SIMD SHA-256 (`simd.U32x8`) + 4-way SIMD SHAKE + midstate caching + TreeHash (optional OpenSSL FFI) | Yes (12/12), zero `-lcrypto` |
 | `vpqc.hpke` (default) | **RFC 9180** (`DHKEM(X25519, HKDF-SHA256)`) | Classical RFC 9180 Base mode (`AES-128/256-GCM`, `ChaCha20-Poly1305`), Appendix A.1.1 KAT | Yes |
 | `vpqc.codec` | Bounded raw-key PEM, DER SPKI/PKCS#8 & NIST CSOR OIDs | All 12 FIPS 205 + FIPS 203/204 OIDs + size-capped raw-key PEM + strict SPKI/PKCS#8 DER | Yes |
 | `vpqc.migration` | **NIST IR 8547 / SP 800-227** | Source/`v.mod` + bounded X.509/PEM/CSR/DER OID scanner | Yes |
@@ -80,13 +80,20 @@ v install https://github.com/vlang-science/vpqc
 | `vpqc.hybrid` (`Ed25519+ML-DSA-65`) | **Custom** (`vpqc-ed25519-mldsa65-v1` — NOT IETF LAMPS composite-sigs) | `allow_experimental_unaudited: true` |
 | `vpqc.envelope` (`VPQC` v1 KEM-DEM) | **Custom wire format** (not CMS RFC 5652 / COSE RFC 9052) | `allow_experimental_unaudited: true` |
 
-## Benchmarks (`v0.3.0` / `v0.4.0`, single-core Ryzen 9 5900X, Pure-V vs OpenSSL `4.1.1`)
+## Benchmarks (`v0.4.0`, single-core Ryzen 9 5900X, Pure-V vs OpenSSL `4.1.1`)
 
-- **`ML-KEM-512`:** `65.6 us/op` (**1.71x** vs `v0.2.0`; beats OpenSSL `4.1.1` `69.5 us/op`).
-- **`ML-KEM-768`:** `102.5 us/op` (**1.82x** vs `v0.2.0`; decaps `37.3` vs OpenSSL `37.8 us`).
-- **`ML-KEM-1024`:** `154.4 us/op` (**1.93x** vs `v0.2.0`; keygen `49.4` vs OpenSSL `49.8 us`).
-- **`ML-DSA` Verify:** beats OpenSSL `4.1.1` across all 3 sizes (`ML-DSA-65`: `41.6` vs `51.2 us`,
-  `ML-DSA-87`: `62.2` vs `89.1 us`).
+- **`ML-KEM` (all 9 ops beat OpenSSL `4.1.1`):** `ML-KEM-512` `13.4/12.9/18.8 us`
+  (vs `21.3/17.9/26.5 us`), `ML-KEM-768` `22.3/19.5/27.1 us` (vs `32.7/24.5/36.5 us`),
+  `ML-KEM-1024` `32.0/28.1/36.8 us` (vs `49.2/33.0/48.5 us`).
+- **`ML-DSA`:** beats OpenSSL `4.1.1` on all 3 keygen (`36.5/69.9/91.2 us` vs
+  `39.9/78.4/107.7 us`), all 3 verify (`16.2/21.2/29.9 us` vs `31.0/51.2/88.7 us`,
+  up to **2.97x** faster), and `ML-DSA-87` sign (`157.0` vs `181.9 us`).
+- **`Pure-V SLH-DSA-SHAKE-128f`:** beats OpenSSL `4.1.1` across all 3 ops
+  (`679.7 / 16144.1 / 1083.5 us` vs `1048.3 / 24579.4 / 1476.1 us`, **1.36x-1.54x** faster).
+- **`Pure-V SLH-DSA-SHA2-128f`:** **4.76x-5.69x** faster than `v0.3.0`
+  (`259.0 / 6351.5 / 445.0 us`).
+- **`X25519MLKEM768`:** **1.74x-2.12x** faster via constant-time Ref10 10-limb X25519
+  (`81.9 / 142.5 / 91.7 us`).
 - Full isolated per-op methodology & raw tables: [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
 
 ## Strict Isolation Contract

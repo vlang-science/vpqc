@@ -338,6 +338,29 @@ fn poly_basemul_mont_into(a &[256]i16, b &[256]i16, mut r [256]i16) {
 	}
 }
 
+// poly_basemul_mont_acc_lazy accumulates `a * b / R mod q` into `acc` without per-step
+// Barrett reduction. Safe for up to k = 4 summands (`|acc[i]| <= 4 * 3668 = 14672 < 32767`).
+@[direct_array_access; noalloc]
+fn poly_basemul_mont_acc_lazy(mut acc [256]i16, a &[256]i16, b &[256]i16) {
+	for i in 0 .. 64 {
+		z := zetas_mont[64 + i]
+		idx := 4 * i
+		r0, r1 := basemul_pair(a[idx], a[idx + 1], b[idx], b[idx + 1], z)
+		r2, r3 := basemul_pair(a[idx + 2], a[idx + 3], b[idx + 2], b[idx + 3], -z)
+		acc[idx] = acc[idx] + r0
+		acc[idx + 1] = acc[idx + 1] + r1
+		acc[idx + 2] = acc[idx + 2] + r2
+		acc[idx + 3] = acc[idx + 3] + r3
+	}
+}
+
+@[direct_array_access; noalloc]
+fn poly_barrett_reduce_inplace(mut a [256]i16) {
+	for i in 0 .. n {
+		a[i] = barrett_reduce(a[i])
+	}
+}
+
 // poly_basemul_mont_acc accumulates the NTT-domain product `a * b / R mod q` into `acc`
 // with Barrett reduction.
 @[direct_array_access; noalloc]

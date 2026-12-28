@@ -4,7 +4,7 @@
 //
 // Usage:
 //   1. Compile `vpqc_bench.v` separately (never time `v run`):
-//      VJOBS=1 v -no-parallel -cc gcc -prod -no-prod-options -cflags -O3 -cflags -fno-lto -o /tmp/vpqc_bench ./vpqc/benchmarks/vpqc_bench.v
+//      VJOBS=1 v -no-parallel -cc gcc -prod -no-prod-options -cflags -O3 -cflags -march=native -cflags -fno-lto -o /tmp/vpqc_bench ./vpqc/benchmarks/vpqc_bench.v
 //   2. Run this script (compiles `openssl_bench.c` automatically if `--openssl-binary` is not passed):
 //      v run benchmarks/run_benchmarks.vsh --binary /tmp/vpqc_bench
 import os
@@ -176,16 +176,16 @@ fn main() {
 		'unavailable'
 	}
 
-	println('=== VPQC v0.3.0 Reproducible Isolated Benchmark Report ===')
+	println('=== VPQC v0.4.0 Reproducible Isolated Benchmark Report ===')
 	println('CPU: ${read_cpu_model()} (${runtime.nr_cpus()} logical CPUs, pinned via taskset -c 0)')
 	println('OS: ${u.sysname} ${u.release} (${u.machine})')
 	println('V Compiler: ${v_ver}')
 	println('OpenSSL: ${ossl_ver}')
 	println('Python cryptography: ${py_crypto_ver}')
-	println('Flags: -prod -no-prod-options -cflags -O3 -cflags -fno-lto (VJOBS=1, single-core pinned)')
+	println('Flags: -prod -no-prod-options -cflags -O3 -cflags -march=native -cflags -fno-lto (VJOBS=1, single-core pinned)')
 	println('')
 
-	println('--- Pure-V vpqc v0.3.0 (per-op) ---')
+	println('--- Pure-V vpqc v0.4.0 (per-op) ---')
 	vpqc_out := run_pinned([binary]) or {
 		eprintln('Error: ${err}')
 		exit(1)

@@ -353,14 +353,13 @@ fn compress_adrs(adrs &[32]u8, mut out [22]u8) {
 struct SlhCtx {
 	p PureParams
 mut:
-	shake_pk_base Shake256State
-	sha256_base   &sha256.Digest = unsafe { nil }
-	sha256_work   &sha256.Digest = unsafe { nil }
-	sha512_base   &sha512.Digest = unsafe { nil }
-	sha512_work   &sha512.Digest = unsafe { nil }
-	digest32      [32]u8
-	digest64      [64]u8
-	adrs_c        [22]u8
+	shake_pk_base   Shake256State
+	pk_lanes        [4]u64
+	sha256_midstate [8]u32
+	sha512_base     &sha512.Digest = unsafe { nil }
+	sha512_work     &sha512.Digest = unsafe { nil }
+	digest64        [64]u8
+	adrs_c          [22]u8
 }
 
 fn new_slh_ctx(pk_seed []u8, p PureParams) SlhCtx {
@@ -369,16 +368,13 @@ fn new_slh_ctx(pk_seed []u8, p PureParams) SlhCtx {
 	}
 	if !p.is_sha2 {
 		ctx.shake_pk_base.absorb(pk_seed[..p.n])
+		n_lanes := p.n >> 3
+		for i in 0 .. n_lanes {
+			ctx.pk_lanes[i] = load_u64_le(pk_seed, i << 3)
+		}
 		return ctx
 	}
-	mut pad64 := [64]u8{}
-	for i in 0 .. p.n {
-		pad64[i] = pk_seed[i]
-	}
-	mut d256 := sha256.new()
-	d256.write(pad64[..]) or { panic(err) }
-	ctx.sha256_base = d256
-	ctx.sha256_work = sha256.new()
+	ctx.sha256_midstate = sha256_precompute_midstate(pk_seed, p.n)
 
 	if p.n > 16 {
 		mut pad128 := [128]u8{}
@@ -404,13 +400,7 @@ fn (mut ctx SlhCtx) prf(sk_seed []u8, adrs &[32]u8, mut out [32]u8) {
 		return
 	}
 	compress_adrs(adrs, mut ctx.adrs_c)
-	ctx.sha256_work.copy_from(ctx.sha256_base)
-	ctx.sha256_work.write(ctx.adrs_c[..]) or { panic(err) }
-	ctx.sha256_work.write(sk_seed[..n]) or { panic(err) }
-	ctx.sha256_work.checksum_into(mut ctx.digest32[..])
-	for i in 0 .. n {
-		out[i] = ctx.digest32[i]
-	}
+	sha256_midstate_f_prf(&ctx.sha256_midstate, &ctx.adrs_c, sk_seed, n, mut out)
 }
 
 @[direct_array_access]
@@ -424,13 +414,7 @@ fn (mut ctx SlhCtx) f(adrs &[32]u8, m1 []u8, mut out [32]u8) {
 		return
 	}
 	compress_adrs(adrs, mut ctx.adrs_c)
-	ctx.sha256_work.copy_from(ctx.sha256_base)
-	ctx.sha256_work.write(ctx.adrs_c[..]) or { panic(err) }
-	ctx.sha256_work.write(m1[..n]) or { panic(err) }
-	ctx.sha256_work.checksum_into(mut ctx.digest32[..])
-	for i in 0 .. n {
-		out[i] = ctx.digest32[i]
-	}
+	sha256_midstate_f_prf(&ctx.sha256_midstate, &ctx.adrs_c, m1, n, mut out)
 }
 
 @[direct_array_access]
@@ -446,14 +430,7 @@ fn (mut ctx SlhCtx) h(adrs &[32]u8, m_left []u8, m_right []u8, mut out [32]u8) {
 	}
 	compress_adrs(adrs, mut ctx.adrs_c)
 	if n == 16 {
-		ctx.sha256_work.copy_from(ctx.sha256_base)
-		ctx.sha256_work.write(ctx.adrs_c[..]) or { panic(err) }
-		ctx.sha256_work.write(m_left[..n]) or { panic(err) }
-		ctx.sha256_work.write(m_right[..n]) or { panic(err) }
-		ctx.sha256_work.checksum_into(mut ctx.digest32[..])
-		for i in 0 .. n {
-			out[i] = ctx.digest32[i]
-		}
+		sha256_midstate_h16(&ctx.sha256_midstate, &ctx.adrs_c, m_left, m_right, mut out)
 		return
 	}
 	ctx.sha512_work.copy_from(ctx.sha512_base)
@@ -478,13 +455,7 @@ fn (mut ctx SlhCtx) t_flat(adrs &[32]u8, ml []u8, mut out [32]u8) {
 	}
 	compress_adrs(adrs, mut ctx.adrs_c)
 	if n == 16 {
-		ctx.sha256_work.copy_from(ctx.sha256_base)
-		ctx.sha256_work.write(ctx.adrs_c[..]) or { panic(err) }
-		ctx.sha256_work.write(ml) or { panic(err) }
-		ctx.sha256_work.checksum_into(mut ctx.digest32[..])
-		for i in 0 .. n {
-			out[i] = ctx.digest32[i]
-		}
+		sha256_midstate_tflat16(&ctx.sha256_midstate, &ctx.adrs_c, ml, mut out)
 		return
 	}
 	ctx.sha512_work.copy_from(ctx.sha512_base)
@@ -677,24 +648,6 @@ fn base_2b_into(x []u8, b int, out_len int, mut out []u32) {
 }
 
 @[direct_array_access]
-fn chain_into(mut ctx SlhCtx, x []u8, i_start u32, steps u32, adrs_in &[32]u8, mut out [32]u8) {
-	n := ctx.p.n
-	for k in 0 .. n {
-		out[k] = x[k]
-	}
-	mut adrs := [32]u8{}
-	adrs_copy(adrs_in, mut adrs)
-	mut next := [32]u8{}
-	for j := i_start; j < i_start + steps; j++ {
-		adrs_set_hash_or_index(mut adrs, j)
-		ctx.f(&adrs, out[..n], mut next)
-		for k in 0 .. n {
-			out[k] = next[k]
-		}
-	}
-}
-
-@[direct_array_access]
 fn wots_message_with_checksum(msg []u8, p PureParams, mut digits [67]u32) {
 	base_2b_into(msg[..p.n], pure_lg_w, p.len1, mut digits[..p.len1])
 	mut csum := u32(0)
@@ -722,19 +675,96 @@ fn wots_pk_gen_into(mut ctx SlhCtx, sk_seed []u8, adrs_in &[32]u8, mut out [32]u
 	adrs_copy(adrs_in, mut adrs)
 
 	mut tmp := [max_wots_bytes]u8{}
-	mut sk_i := [32]u8{}
-	mut pk_i := [32]u8{}
-	for i in 0 .. wlen {
-		adrs_set_chain_or_height(mut sk_adrs, u32(i))
-		ctx.prf(sk_seed, &sk_adrs, mut sk_i)
-		adrs_set_chain_or_height(mut adrs, u32(i))
-		chain_into(mut ctx, sk_i[..n], 0, u32(pure_w - 1), &adrs, mut pk_i)
-		off := i * n
-		for k in 0 .. n {
-			tmp[off + k] = pk_i[k]
+	if ctx.p.is_sha2 {
+		mut sk_in := [8][32]u8{}
+		for lane in 0 .. 8 {
+			for k in 0 .. n {
+				sk_in[lane][k] = sk_seed[k]
+			}
+		}
+		mut adrs_c8 := [8][22]u8{}
+		mut cur := [8][32]u8{}
+		mut next := [8][32]u8{}
+		mut i := 0
+		for i < wlen {
+			batch := if wlen - i < 8 { wlen - i } else { 8 }
+			for lane in 0 .. 8 {
+				c_idx := if lane < batch { u32(i + lane) } else { u32(i + batch - 1) }
+				adrs_set_chain_or_height(mut sk_adrs, c_idx)
+				compress_adrs(&sk_adrs, mut adrs_c8[lane])
+			}
+			sha256_x8_midstate_f_prf(&ctx.sha256_midstate, &adrs_c8, &sk_in, n, mut cur)
+			for lane in 0 .. 8 {
+				c_idx := if lane < batch { u32(i + lane) } else { u32(i + batch - 1) }
+				adrs_set_chain_or_height(mut adrs, c_idx)
+				adrs_set_hash_or_index(mut adrs, 0)
+				compress_adrs(&adrs, mut adrs_c8[lane])
+			}
+			for step in u32(0) .. u32(pure_w - 1) {
+				for lane in 0 .. 8 {
+					adrs_c8[lane][21] = u8(step)
+				}
+				sha256_x8_midstate_f_prf(&ctx.sha256_midstate, &adrs_c8, &cur, n, mut next)
+				cur = next
+			}
+			for lane in 0 .. batch {
+				off := (i + lane) * n
+				for k in 0 .. n {
+					tmp[off + k] = cur[lane][k]
+				}
+			}
+			i += batch
+		}
+		unsafe {
+			subtle.wipe_bytes(&sk_in[0], int(sizeof(sk_in)))
+			subtle.wipe_bytes(&cur[0], int(sizeof(cur)))
+			subtle.wipe_bytes(&next[0], int(sizeof(next)))
+		}
+	} else {
+		mut sk_in := [4][32]u8{}
+		for lane in 0 .. 4 {
+			for k in 0 .. n {
+				sk_in[lane][k] = sk_seed[k]
+			}
+		}
+		mut adrs4 := [4][32]u8{}
+		mut cur := [4][32]u8{}
+		mut next := [4][32]u8{}
+		mut i := 0
+		for i < wlen {
+			batch := if wlen - i < 4 { wlen - i } else { 4 }
+			for lane in 0 .. 4 {
+				c_idx := if lane < batch { u32(i + lane) } else { u32(i + batch - 1) }
+				adrs_copy(&sk_adrs, mut adrs4[lane])
+				adrs_set_chain_or_height(mut adrs4[lane], c_idx)
+			}
+			shake256_x4_f_prf(&ctx.pk_lanes, n, &adrs4, &sk_in, mut cur)
+			for lane in 0 .. 4 {
+				c_idx := if lane < batch { u32(i + lane) } else { u32(i + batch - 1) }
+				adrs_copy(&adrs, mut adrs4[lane])
+				adrs_set_chain_or_height(mut adrs4[lane], c_idx)
+			}
+			for step in u32(0) .. u32(pure_w - 1) {
+				for lane in 0 .. 4 {
+					adrs4[lane][31] = u8(step)
+				}
+				shake256_x4_f_prf(&ctx.pk_lanes, n, &adrs4, &cur, mut next)
+				cur = next
+			}
+			for lane in 0 .. batch {
+				off := (i + lane) * n
+				for k in 0 .. n {
+					tmp[off + k] = cur[lane][k]
+				}
+			}
+			i += batch
+		}
+		unsafe {
+			subtle.wipe_bytes(&sk_in[0], int(sizeof(sk_in)))
+			subtle.wipe_bytes(&cur[0], int(sizeof(cur)))
+			subtle.wipe_bytes(&next[0], int(sizeof(next)))
 		}
 	}
-	subtle.zeroize_fixed32(mut sk_i)
 
 	mut pk_adrs := [32]u8{}
 	adrs_copy(adrs_in, mut pk_adrs)
@@ -744,7 +774,7 @@ fn wots_pk_gen_into(mut ctx SlhCtx, sk_seed []u8, adrs_in &[32]u8, mut out [32]u
 }
 
 // Computes WOTS+ signature directly into `sig_out[sig_off..]` AND finishes the remaining
-// chain steps to produce the WOTS+ public key in `pk_out` in a single pass.
+// chain steps to produce the WOTS+ public key in `pk_out` in a single SIMD-batched pass.
 @[direct_array_access]
 fn wots_sign_and_pk(mut ctx SlhCtx, msg []u8, sk_seed []u8, adrs_in &[32]u8, mut sig_out []u8, sig_off int, mut pk_out [32]u8) {
 	n := ctx.p.n
@@ -762,26 +792,128 @@ fn wots_sign_and_pk(mut ctx SlhCtx, msg []u8, sk_seed []u8, adrs_in &[32]u8, mut
 	adrs_copy(adrs_in, mut adrs)
 
 	mut tmp := [max_wots_bytes]u8{}
-	mut sk_i := [32]u8{}
-	mut chain_buf := [32]u8{}
-	mut pk_i := [32]u8{}
-	for i in 0 .. wlen {
-		adrs_set_chain_or_height(mut sk_adrs, u32(i))
-		ctx.prf(sk_seed, &sk_adrs, mut sk_i)
-		adrs_set_chain_or_height(mut adrs, u32(i))
-		d_i := digits[i]
-		chain_into(mut ctx, sk_i[..n], 0, d_i, &adrs, mut chain_buf)
-		off := i * n
-		for k in 0 .. n {
-			sig_out[sig_off + off + k] = chain_buf[k]
+	if ctx.p.is_sha2 {
+		mut sk_in := [8][32]u8{}
+		for lane in 0 .. 8 {
+			for k in 0 .. n {
+				sk_in[lane][k] = sk_seed[k]
+			}
 		}
-		rem := u32(pure_w - 1) - d_i
-		chain_into(mut ctx, chain_buf[..n], d_i, rem, &adrs, mut pk_i)
-		for k in 0 .. n {
-			tmp[off + k] = pk_i[k]
+		mut adrs_c8 := [8][22]u8{}
+		mut cur := [8][32]u8{}
+		mut next := [8][32]u8{}
+		mut i := 0
+		for i < wlen {
+			batch := if wlen - i < 8 { wlen - i } else { 8 }
+			for lane in 0 .. 8 {
+				c_idx := if lane < batch { u32(i + lane) } else { u32(i + batch - 1) }
+				adrs_set_chain_or_height(mut sk_adrs, c_idx)
+				compress_adrs(&sk_adrs, mut adrs_c8[lane])
+			}
+			sha256_x8_midstate_f_prf(&ctx.sha256_midstate, &adrs_c8, &sk_in, n, mut cur)
+			for lane in 0 .. batch {
+				if digits[i + lane] == 0 {
+					off := (i + lane) * n
+					for k in 0 .. n {
+						sig_out[sig_off + off + k] = cur[lane][k]
+					}
+				}
+			}
+			for lane in 0 .. 8 {
+				c_idx := if lane < batch { u32(i + lane) } else { u32(i + batch - 1) }
+				adrs_set_chain_or_height(mut adrs, c_idx)
+				adrs_set_hash_or_index(mut adrs, 0)
+				compress_adrs(&adrs, mut adrs_c8[lane])
+			}
+			for step in u32(0) .. u32(pure_w - 1) {
+				for lane in 0 .. 8 {
+					adrs_c8[lane][21] = u8(step)
+				}
+				sha256_x8_midstate_f_prf(&ctx.sha256_midstate, &adrs_c8, &cur, n, mut next)
+				cur = next
+				for lane in 0 .. batch {
+					if digits[i + lane] == step + 1 {
+						off := (i + lane) * n
+						for k in 0 .. n {
+							sig_out[sig_off + off + k] = cur[lane][k]
+						}
+					}
+				}
+			}
+			for lane in 0 .. batch {
+				off := (i + lane) * n
+				for k in 0 .. n {
+					tmp[off + k] = cur[lane][k]
+				}
+			}
+			i += batch
+		}
+		unsafe {
+			subtle.wipe_bytes(&sk_in[0], int(sizeof(sk_in)))
+			subtle.wipe_bytes(&cur[0], int(sizeof(cur)))
+			subtle.wipe_bytes(&next[0], int(sizeof(next)))
+		}
+	} else {
+		mut sk_in := [4][32]u8{}
+		for lane in 0 .. 4 {
+			for k in 0 .. n {
+				sk_in[lane][k] = sk_seed[k]
+			}
+		}
+		mut adrs4 := [4][32]u8{}
+		mut cur := [4][32]u8{}
+		mut next := [4][32]u8{}
+		mut i := 0
+		for i < wlen {
+			batch := if wlen - i < 4 { wlen - i } else { 4 }
+			for lane in 0 .. 4 {
+				c_idx := if lane < batch { u32(i + lane) } else { u32(i + batch - 1) }
+				adrs_copy(&sk_adrs, mut adrs4[lane])
+				adrs_set_chain_or_height(mut adrs4[lane], c_idx)
+			}
+			shake256_x4_f_prf(&ctx.pk_lanes, n, &adrs4, &sk_in, mut cur)
+			for lane in 0 .. batch {
+				if digits[i + lane] == 0 {
+					off := (i + lane) * n
+					for k in 0 .. n {
+						sig_out[sig_off + off + k] = cur[lane][k]
+					}
+				}
+			}
+			for lane in 0 .. 4 {
+				c_idx := if lane < batch { u32(i + lane) } else { u32(i + batch - 1) }
+				adrs_copy(&adrs, mut adrs4[lane])
+				adrs_set_chain_or_height(mut adrs4[lane], c_idx)
+			}
+			for step in u32(0) .. u32(pure_w - 1) {
+				for lane in 0 .. 4 {
+					adrs4[lane][31] = u8(step)
+				}
+				shake256_x4_f_prf(&ctx.pk_lanes, n, &adrs4, &cur, mut next)
+				cur = next
+				for lane in 0 .. batch {
+					if digits[i + lane] == step + 1 {
+						off := (i + lane) * n
+						for k in 0 .. n {
+							sig_out[sig_off + off + k] = cur[lane][k]
+						}
+					}
+				}
+			}
+			for lane in 0 .. batch {
+				off := (i + lane) * n
+				for k in 0 .. n {
+					tmp[off + k] = cur[lane][k]
+				}
+			}
+			i += batch
+		}
+		unsafe {
+			subtle.wipe_bytes(&sk_in[0], int(sizeof(sk_in)))
+			subtle.wipe_bytes(&cur[0], int(sizeof(cur)))
+			subtle.wipe_bytes(&next[0], int(sizeof(next)))
 		}
 	}
-	subtle.zeroize_fixed32(mut sk_i)
 
 	mut pk_adrs := [32]u8{}
 	adrs_copy(adrs_in, mut pk_adrs)
@@ -801,14 +933,118 @@ fn wots_pk_from_sig_into(mut ctx SlhCtx, sig []u8, msg []u8, adrs_in &[32]u8, mu
 	adrs_copy(adrs_in, mut adrs)
 
 	mut tmp := [max_wots_bytes]u8{}
-	mut pk_i := [32]u8{}
-	for i in 0 .. wlen {
-		adrs_set_chain_or_height(mut adrs, u32(i))
-		off := i * n
-		chain_into(mut ctx, sig[off..off + n], digits[i], u32(pure_w - 1) - digits[i],
-			&adrs, mut pk_i)
-		for k in 0 .. n {
-			tmp[off + k] = pk_i[k]
+	// Group chains with digit < 15 in ascending digit order (counting sort) so SIMD lanes
+	// in each batch share nearly identical remaining chain lengths (~2x fewer SIMD calls).
+	mut active := [max_wots_len]int{}
+	mut n_active := 0
+	for d_val in u32(0) .. u32(pure_w - 1) {
+		for idx in 0 .. wlen {
+			if digits[idx] == d_val {
+				active[n_active] = idx
+				n_active++
+			}
+		}
+	}
+	// Chains with digit == 15 need 0 hash steps: copy directly from sig.
+	for idx in 0 .. wlen {
+		if digits[idx] == u32(pure_w - 1) {
+			off := idx * n
+			for k in 0 .. n {
+				tmp[off + k] = sig[off + k]
+			}
+		}
+	}
+
+	if ctx.p.is_sha2 {
+		mut adrs_c8 := [8][22]u8{}
+		mut cur := [8][32]u8{}
+		mut next := [8][32]u8{}
+		mut pos := 0
+		for pos < n_active {
+			batch := if n_active - pos < 8 { n_active - pos } else { 8 }
+			min_d := digits[active[pos]]
+			for lane in 0 .. batch {
+				c_idx := active[pos + lane]
+				off := c_idx * n
+				for k in 0 .. n {
+					cur[lane][k] = sig[off + k]
+				}
+			}
+			for lane in 0 .. 8 {
+				c_idx := if lane < batch {
+					u32(active[pos + lane])
+				} else {
+					u32(active[pos + batch - 1])
+				}
+				adrs_set_chain_or_height(mut adrs, c_idx)
+				adrs_set_hash_or_index(mut adrs, 0)
+				compress_adrs(&adrs, mut adrs_c8[lane])
+			}
+			for step := min_d; step < u32(pure_w - 1); step++ {
+				for lane in 0 .. 8 {
+					adrs_c8[lane][21] = u8(step)
+				}
+				sha256_x8_midstate_f_prf(&ctx.sha256_midstate, &adrs_c8, &cur, n, mut next)
+				for lane in 0 .. batch {
+					if step >= digits[active[pos + lane]] {
+						for k in 0 .. n {
+							cur[lane][k] = next[lane][k]
+						}
+					}
+				}
+			}
+			for lane in 0 .. batch {
+				off := active[pos + lane] * n
+				for k in 0 .. n {
+					tmp[off + k] = cur[lane][k]
+				}
+			}
+			pos += batch
+		}
+	} else {
+		mut adrs4 := [4][32]u8{}
+		mut cur := [4][32]u8{}
+		mut next := [4][32]u8{}
+		mut pos := 0
+		for pos < n_active {
+			batch := if n_active - pos < 4 { n_active - pos } else { 4 }
+			min_d := digits[active[pos]]
+			for lane in 0 .. batch {
+				c_idx := active[pos + lane]
+				off := c_idx * n
+				for k in 0 .. n {
+					cur[lane][k] = sig[off + k]
+				}
+			}
+			for lane in 0 .. 4 {
+				c_idx := if lane < batch {
+					u32(active[pos + lane])
+				} else {
+					u32(active[pos + batch - 1])
+				}
+				adrs_copy(&adrs, mut adrs4[lane])
+				adrs_set_chain_or_height(mut adrs4[lane], c_idx)
+			}
+			for step := min_d; step < u32(pure_w - 1); step++ {
+				for lane in 0 .. 4 {
+					adrs4[lane][31] = u8(step)
+				}
+				shake256_x4_f_prf(&ctx.pk_lanes, n, &adrs4, &cur, mut next)
+				for lane in 0 .. batch {
+					if step >= digits[active[pos + lane]] {
+						for k in 0 .. n {
+							cur[lane][k] = next[lane][k]
+						}
+					}
+				}
+			}
+			for lane in 0 .. batch {
+				off := active[pos + lane] * n
+				for k in 0 .. n {
+					tmp[off + k] = cur[lane][k]
+				}
+			}
+			pos += batch
 		}
 	}
 	mut pk_adrs := [32]u8{}
@@ -1025,19 +1261,8 @@ fn ht_verify(mut ctx SlhCtx, msg []u8, sig_ht []u8, idx_tree_in u64, idx_leaf_in
 
 // --- FIPS 205 Algorithms 14-17: Iterative TreeHash FORS ---
 
-@[direct_array_access]
-fn fors_sk_gen_into(mut ctx SlhCtx, sk_seed []u8, adrs_in &[32]u8, idx u32, mut out [32]u8) {
-	mut sk_adrs := [32]u8{}
-	kp := adrs_get_keypair(adrs_in)
-	adrs_copy(adrs_in, mut sk_adrs)
-	adrs_set_type_and_clear(mut sk_adrs, adrs_fors_prf)
-	adrs_set_keypair(mut sk_adrs, kp)
-	adrs_set_hash_or_index(mut sk_adrs, idx)
-	ctx.prf(sk_seed, &sk_adrs, mut out)
-}
-
 // Iterative TreeHash FORS signing: writes FORS secret values and auth paths directly into
-// `sig_out[fors_off..]` AND returns `pk_fors` in `pk_out` in a single pass.
+// `sig_out[fors_off..]` AND returns `pk_fors` in `pk_out` in a single SIMD-batched pass.
 @[direct_array_access]
 fn fors_sign_and_pk(mut ctx SlhCtx, md []u8, sk_seed []u8, adrs_in &[32]u8, mut sig_out []u8, fors_off int, mut pk_out [32]u8) {
 	p := ctx.p
@@ -1051,69 +1276,177 @@ fn fors_sign_and_pk(mut ctx SlhCtx, md []u8, sk_seed []u8, adrs_in &[32]u8, mut 
 	mut stack := [15][32]u8{}
 	mut heights := [15]int{}
 
+	kp := adrs_get_keypair(adrs_in)
+	mut sk_adrs := [32]u8{}
+	adrs_copy(adrs_in, mut sk_adrs)
+	adrs_set_type_and_clear(mut sk_adrs, adrs_fors_prf)
+	adrs_set_keypair(mut sk_adrs, kp)
+
 	mut adrs := [32]u8{}
 	adrs_copy(adrs_in, mut adrs)
 
-	mut sk := [32]u8{}
 	mut node := [32]u8{}
 	mut merged := [32]u8{}
-	for i in 0 .. p.k {
-		tree_off := fors_off + i * stride
-		target := indices[i]
-		mut sp := 0
-		for local_idx in u32(0) .. t {
-			global_idx := u32(i) * t + local_idx
-			fors_sk_gen_into(mut ctx, sk_seed, adrs_in, global_idx, mut sk)
-			if local_idx == target {
-				for k in 0 .. n {
-					sig_out[tree_off + k] = sk[k]
-				}
-			}
-			adrs_set_chain_or_height(mut adrs, 0)
-			adrs_set_hash_or_index(mut adrs, global_idx)
-			ctx.f(&adrs, sk[..n], mut node)
 
-			if local_idx == (target ^ u32(1)) {
-				auth_off := tree_off + n
-				for k in 0 .. n {
-					sig_out[auth_off + k] = node[k]
-				}
-			}
-
-			mut z := 0
-			for sp > 0 && heights[sp - 1] == z {
-				sp--
-				z++
-				local_node_idx := local_idx >> u32(z)
-				global_node_idx := u32(i) * (t >> u32(z)) + local_node_idx
-				adrs_set_chain_or_height(mut adrs, u32(z))
-				adrs_set_hash_or_index(mut adrs, global_node_idx)
-				ctx.h(&adrs, stack[sp][..n], node[..n], mut merged)
-				for k in 0 .. n {
-					node[k] = merged[k]
-				}
-				if z < p.a && local_node_idx == ((target >> u32(z)) ^ u32(1)) {
-					auth_off := tree_off + (1 + z) * n
-					for k in 0 .. n {
-						sig_out[auth_off + k] = node[k]
-					}
-				}
-			}
+	if p.is_sha2 {
+		mut sk_in := [8][32]u8{}
+		for lane in 0 .. 8 {
 			for k in 0 .. n {
-				stack[sp][k] = node[k]
+				sk_in[lane][k] = sk_seed[k]
 			}
-			heights[sp] = z
-			sp++
 		}
-		root_off := i * n
-		for k in 0 .. n {
-			roots[root_off + k] = stack[0][k]
+		mut sk_adrs_c8 := [8][22]u8{}
+		mut lf_adrs_c8 := [8][22]u8{}
+		mut sk_out := [8][32]u8{}
+		mut leaf_out := [8][32]u8{}
+		for i in 0 .. p.k {
+			tree_off := fors_off + i * stride
+			target := indices[i]
+			mut sp := 0
+			for base_idx := u32(0); base_idx < t; base_idx += 8 {
+				for lane in u32(0) .. u32(8) {
+					g_idx := u32(i) * t + base_idx + lane
+					adrs_set_hash_or_index(mut sk_adrs, g_idx)
+					compress_adrs(&sk_adrs, mut sk_adrs_c8[lane])
+					adrs_set_chain_or_height(mut adrs, 0)
+					adrs_set_hash_or_index(mut adrs, g_idx)
+					compress_adrs(&adrs, mut lf_adrs_c8[lane])
+				}
+				sha256_x8_midstate_f_prf(&ctx.sha256_midstate, &sk_adrs_c8, &sk_in, n, mut
+					sk_out)
+				sha256_x8_midstate_f_prf(&ctx.sha256_midstate, &lf_adrs_c8, &sk_out, n, mut
+					leaf_out)
+				for lane in u32(0) .. u32(8) {
+					local_idx := base_idx + lane
+					if local_idx == target {
+						for k in 0 .. n {
+							sig_out[tree_off + k] = sk_out[lane][k]
+						}
+					}
+					for k in 0 .. n {
+						node[k] = leaf_out[lane][k]
+					}
+					if local_idx == (target ^ u32(1)) {
+						auth_off := tree_off + n
+						for k in 0 .. n {
+							sig_out[auth_off + k] = node[k]
+						}
+					}
+					mut z := 0
+					for sp > 0 && heights[sp - 1] == z {
+						sp--
+						z++
+						local_node_idx := local_idx >> u32(z)
+						global_node_idx := u32(i) * (t >> u32(z)) + local_node_idx
+						adrs_set_chain_or_height(mut adrs, u32(z))
+						adrs_set_hash_or_index(mut adrs, global_node_idx)
+						ctx.h(&adrs, stack[sp][..n], node[..n], mut merged)
+						for k in 0 .. n {
+							node[k] = merged[k]
+						}
+						if z < p.a && local_node_idx == ((target >> u32(z)) ^ u32(1)) {
+							auth_off := tree_off + (1 + z) * n
+							for k in 0 .. n {
+								sig_out[auth_off + k] = node[k]
+							}
+						}
+					}
+					for k in 0 .. n {
+						stack[sp][k] = node[k]
+					}
+					heights[sp] = z
+					sp++
+				}
+			}
+			root_off := i * n
+			for k in 0 .. n {
+				roots[root_off + k] = stack[0][k]
+			}
+		}
+		unsafe {
+			subtle.wipe_bytes(&sk_in[0], int(sizeof(sk_in)))
+			subtle.wipe_bytes(&sk_out[0], int(sizeof(sk_out)))
+		}
+	} else {
+		mut sk_in := [4][32]u8{}
+		for lane in 0 .. 4 {
+			for k in 0 .. n {
+				sk_in[lane][k] = sk_seed[k]
+			}
+		}
+		mut sk_adrs4 := [4][32]u8{}
+		mut lf_adrs4 := [4][32]u8{}
+		mut sk_out := [4][32]u8{}
+		mut leaf_out := [4][32]u8{}
+		for i in 0 .. p.k {
+			tree_off := fors_off + i * stride
+			target := indices[i]
+			mut sp := 0
+			for base_idx := u32(0); base_idx < t; base_idx += 4 {
+				for lane in u32(0) .. u32(4) {
+					g_idx := u32(i) * t + base_idx + lane
+					adrs_copy(&sk_adrs, mut sk_adrs4[lane])
+					adrs_set_hash_or_index(mut sk_adrs4[lane], g_idx)
+					adrs_copy(&adrs, mut lf_adrs4[lane])
+					adrs_set_chain_or_height(mut lf_adrs4[lane], 0)
+					adrs_set_hash_or_index(mut lf_adrs4[lane], g_idx)
+				}
+				shake256_x4_f_prf(&ctx.pk_lanes, n, &sk_adrs4, &sk_in, mut sk_out)
+				shake256_x4_f_prf(&ctx.pk_lanes, n, &lf_adrs4, &sk_out, mut leaf_out)
+				for lane in u32(0) .. u32(4) {
+					local_idx := base_idx + lane
+					if local_idx == target {
+						for k in 0 .. n {
+							sig_out[tree_off + k] = sk_out[lane][k]
+						}
+					}
+					for k in 0 .. n {
+						node[k] = leaf_out[lane][k]
+					}
+					if local_idx == (target ^ u32(1)) {
+						auth_off := tree_off + n
+						for k in 0 .. n {
+							sig_out[auth_off + k] = node[k]
+						}
+					}
+					mut z := 0
+					for sp > 0 && heights[sp - 1] == z {
+						sp--
+						z++
+						local_node_idx := local_idx >> u32(z)
+						global_node_idx := u32(i) * (t >> u32(z)) + local_node_idx
+						adrs_set_chain_or_height(mut adrs, u32(z))
+						adrs_set_hash_or_index(mut adrs, global_node_idx)
+						ctx.h(&adrs, stack[sp][..n], node[..n], mut merged)
+						for k in 0 .. n {
+							node[k] = merged[k]
+						}
+						if z < p.a && local_node_idx == ((target >> u32(z)) ^ u32(1)) {
+							auth_off := tree_off + (1 + z) * n
+							for k in 0 .. n {
+								sig_out[auth_off + k] = node[k]
+							}
+						}
+					}
+					for k in 0 .. n {
+						stack[sp][k] = node[k]
+					}
+					heights[sp] = z
+					sp++
+				}
+			}
+			root_off := i * n
+			for k in 0 .. n {
+				roots[root_off + k] = stack[0][k]
+			}
+		}
+		unsafe {
+			subtle.wipe_bytes(&sk_in[0], int(sizeof(sk_in)))
+			subtle.wipe_bytes(&sk_out[0], int(sizeof(sk_out)))
 		}
 	}
-	subtle.zeroize_fixed32(mut sk)
 
 	mut pk_adrs := [32]u8{}
-	kp := adrs_get_keypair(adrs_in)
 	adrs_copy(adrs_in, mut pk_adrs)
 	adrs_set_type_and_clear(mut pk_adrs, adrs_fors_roots)
 	adrs_set_keypair(mut pk_adrs, kp)
@@ -1133,14 +1466,66 @@ fn fors_pk_from_sig_into(mut ctx SlhCtx, sig_fors []u8, md []u8, adrs_in &[32]u8
 	stride := (1 + p.a) * n
 	mut roots := [max_fors_roots_bytes]u8{}
 
+	mut leaves := [max_fors_k][32]u8{}
+	if p.is_sha2 {
+		mut adrs_c8 := [8][22]u8{}
+		mut sk_in := [8][32]u8{}
+		mut out8 := [8][32]u8{}
+		mut i := 0
+		for i < p.k {
+			batch := if p.k - i < 8 { p.k - i } else { 8 }
+			for lane in 0 .. 8 {
+				ti := if lane < batch { i + lane } else { i + batch - 1 }
+				off := ti * stride
+				for k in 0 .. n {
+					sk_in[lane][k] = sig_fors[off + k]
+				}
+				adrs_set_chain_or_height(mut adrs, 0)
+				adrs_set_hash_or_index(mut adrs, u32(ti) * t + indices[ti])
+				compress_adrs(&adrs, mut adrs_c8[lane])
+			}
+			sha256_x8_midstate_f_prf(&ctx.sha256_midstate, &adrs_c8, &sk_in, n, mut out8)
+			for lane in 0 .. batch {
+				for k in 0 .. n {
+					leaves[i + lane][k] = out8[lane][k]
+				}
+			}
+			i += batch
+		}
+	} else {
+		mut adrs4 := [4][32]u8{}
+		mut sk_in := [4][32]u8{}
+		mut out4 := [4][32]u8{}
+		mut i := 0
+		for i < p.k {
+			batch := if p.k - i < 4 { p.k - i } else { 4 }
+			for lane in 0 .. 4 {
+				ti := if lane < batch { i + lane } else { i + batch - 1 }
+				off := ti * stride
+				for k in 0 .. n {
+					sk_in[lane][k] = sig_fors[off + k]
+				}
+				adrs_copy(&adrs, mut adrs4[lane])
+				adrs_set_chain_or_height(mut adrs4[lane], 0)
+				adrs_set_hash_or_index(mut adrs4[lane], u32(ti) * t + indices[ti])
+			}
+			shake256_x4_f_prf(&ctx.pk_lanes, n, &adrs4, &sk_in, mut out4)
+			for lane in 0 .. batch {
+				for k in 0 .. n {
+					leaves[i + lane][k] = out4[lane][k]
+				}
+			}
+			i += batch
+		}
+	}
+
 	mut node := [32]u8{}
 	mut next := [32]u8{}
 	for i in 0 .. p.k {
 		off := i * stride
-		sk := sig_fors[off..off + n]
-		adrs_set_chain_or_height(mut adrs, 0)
-		adrs_set_hash_or_index(mut adrs, u32(i) * t + indices[i])
-		ctx.f(&adrs, sk, mut node)
+		for k in 0 .. n {
+			node[k] = leaves[i][k]
+		}
 
 		for j in 0 .. p.a {
 			auth_j := sig_fors[off + (1 + j) * n..off + (2 + j) * n]

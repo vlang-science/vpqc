@@ -150,19 +150,29 @@ fn test_private_key_zeroize_wipes_internal_material_and_blocks_ops() {
 		panic(err)
 	}
 	mut sk := from_seed(seed, .ml_dsa_44) or { panic(err) }
-	assert sk.inner.seed() == seed
+	assert sk.seed[..] == seed
 	assert !sk.is_zeroized()
 
 	sk.zeroize()
 	assert sk.is_zeroized()
 
-	// Verify internal backing storage of `sk.inner` is genuinely zeroed, not just a cloned copy.
-	assert sk.inner.seed() == []u8{len: 32}
-	raw_ptr := &u8(&sk.inner)
-	raw_len := int(sizeof(sk.inner))
-	for i in 0 .. raw_len {
-		b := unsafe { raw_ptr[i] }
-		assert b == 0, 'byte ${i} of zeroized ML-DSA inner struct was not zeroed'
+	// Verify internal backing storage of secret fields is genuinely zeroed, not just a cloned copy.
+	assert sk.seed[..] == []u8{len: 32}
+	assert sk.k_bytes[..] == []u8{len: 32}
+	for poly in sk.s1_hat {
+		for c in poly {
+			assert c == 0, 's1_hat coefficient was not zeroed'
+		}
+	}
+	for poly in sk.s2_hat {
+		for c in poly {
+			assert c == 0, 's2_hat coefficient was not zeroed'
+		}
+	}
+	for poly in sk.t0_hat {
+		for c in poly {
+			assert c == 0, 't0_hat coefficient was not zeroed'
+		}
 	}
 
 	// Idempotent second zeroize call must succeed safely.
