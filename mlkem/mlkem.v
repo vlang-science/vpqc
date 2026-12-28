@@ -7,6 +7,8 @@ import vpqc.subtle
 pub struct EncapsulationKey {
 	kind      Kind
 	raw       []u8
+	h_ek      [32]u8
+	has_h_ek  bool
 	validated bool
 }
 
@@ -46,9 +48,13 @@ pub fn encapsulation_key_from_bytes(kind Kind, raw []u8) !EncapsulationKey {
 	for i in 0 .. p.k {
 		byte_decode_12_checked_into(raw[384 * i..384 * (i + 1)], mut tmp)!
 	}
+	mut h_ek := [32]u8{}
+	sha3_256_into(raw, mut h_ek[..])
 	return EncapsulationKey{
 		kind:      kind
 		raw:       raw.clone()
+		h_ek:      h_ek
+		has_h_ek:  true
 		validated: true
 	}
 }
@@ -161,6 +167,8 @@ pub fn keygen_derand(kind Kind, d []u8, z []u8) !(EncapsulationKey, Decapsulatio
 	ek := EncapsulationKey{
 		kind:      kind
 		raw:       ek_pke
+		h_ek:      h_ek
+		has_h_ek:  true
 		validated: true
 	}
 	dec_key := DecapsulationKey{
@@ -193,7 +201,11 @@ pub fn encaps_derand(ek &EncapsulationKey, m []u8) !([]u8, []u8) {
 	}
 
 	mut h_ek := [32]u8{}
-	sha3_256_into(ek.raw, mut h_ek[..])
+	if ek.has_h_ek {
+		h_ek = ek.h_ek
+	} else {
+		sha3_256_into(ek.raw, mut h_ek[..])
+	}
 	mut kr := [64]u8{}
 	sha3_512_pair(m, h_ek[..], mut kr)
 	defer {

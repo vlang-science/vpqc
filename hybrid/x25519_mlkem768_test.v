@@ -1,5 +1,6 @@
 module hybrid
 
+import crypto.x25519
 import encoding.hex
 import vpqc.mlkem
 
@@ -180,5 +181,40 @@ fn test_rejects_malformed_and_zero_x25519_inputs() {
 	}
 	if _ := decaps(&dk, low_order_ct, allow_experimental_unaudited: true) {
 		assert false, 'low-order X25519 point must be rejected'
+	}
+}
+
+fn test_x25519_fast_rfc7748_kats_and_stdlib_cross_check() {
+	// RFC 7748 Section 6.1 Alice & Bob Diffie-Hellman test vectors.
+	alice_sk := hex.decode('77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a') or {
+		panic(err)
+	}
+	alice_pk_exp := '8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a'
+	bob_sk := hex.decode('5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb') or {
+		panic(err)
+	}
+	bob_pk_exp := 'de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f'
+	shared_exp := '4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742'
+
+	alice_pk := x25519_scalar_mult(alice_sk, x25519_base_point) or { panic(err) }
+	bob_pk := x25519_scalar_mult(bob_sk, x25519_base_point) or { panic(err) }
+	assert alice_pk.hex() == alice_pk_exp
+	assert bob_pk.hex() == bob_pk_exp
+
+	ss_ab := x25519_scalar_mult(alice_sk, bob_pk) or { panic(err) }
+	ss_ba := x25519_scalar_mult(bob_sk, alice_pk) or { panic(err) }
+	assert ss_ab.hex() == shared_exp
+	assert ss_ba.hex() == shared_exp
+
+	// Cross-check against V stdlib crypto.x25519 on multiple scalars/points.
+	for i in 1 .. 6 {
+		mut sk := []u8{len: 32, init: u8((index * 37 + i * 19 + 3) & 0xff)}
+		pk_fast := x25519_scalar_mult(sk, x25519_base_point) or { panic(err) }
+		pk_std := x25519.x25519(sk, x25519_base_point) or { panic(err) }
+		assert pk_fast == pk_std
+
+		ss_fast := x25519_scalar_mult(sk, bob_pk) or { panic(err) }
+		ss_std := x25519.x25519(sk, bob_pk) or { panic(err) }
+		assert ss_fast == ss_std
 	}
 }

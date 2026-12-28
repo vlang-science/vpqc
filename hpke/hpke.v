@@ -4,7 +4,6 @@ import crypto.aes
 import crypto.hmac
 import crypto.rand
 import crypto.sha256
-import crypto.x25519
 import x.crypto.chacha20poly1305
 import vpqc.hybrid
 import vpqc.mlkem
@@ -170,7 +169,7 @@ fn dhkem_public_from_scalar(scalar []u8) ![]u8 {
 	if subtle.constant_time_is_zero(scalar) == 1 {
 		return error('hpke: X25519 scalar cannot be all zeros')
 	}
-	return x25519.x25519(scalar, x25519_base_point)
+	return hybrid.x25519_scalar_mult(scalar, x25519_base_point)
 }
 
 fn dhkem_shared(scalar []u8, peer_pk []u8) ![]u8 {
@@ -183,11 +182,7 @@ fn dhkem_shared(scalar []u8, peer_pk []u8) ![]u8 {
 	if subtle.constant_time_is_zero(peer_pk) == 1 {
 		return error('hpke: X25519 public key is all zeros')
 	}
-	ss := x25519.x25519(scalar, peer_pk)!
-	if subtle.constant_time_is_zero(ss) == 1 {
-		return error('hpke: X25519 produced an all-zero shared secret')
-	}
-	return ss
+	return hybrid.x25519_scalar_mult(scalar, peer_pk)
 }
 
 // PublicKey.for_x25519 wraps a validated 32-byte RFC 9180 `DHKEM(X25519, HKDF-SHA256)` public key.

@@ -32,7 +32,7 @@ cryptographic boundary** of the Vlang Science ecosystem (`ADR-001`, `ADR-004`).
 | `assets/` | Brand vector logo and raster exports (`vpqc-logo.{svg,png}`) | Referenced by `README.md` |
 | `subtle/` | Volatile zeroization (`wipe.h`, `wipe.v`) + `crypto.subtle` wrappers | Prevents dead-store elimination |
 | `mlkem/` | Pure-V FIPS 203 (`ML-KEM-512`, `768`, `1024`) | Constant-time implicit rejection + `ek` modulus check |
-| `mldsa/` | Pure-V FIPS 204 wrapper over `x.crypto.mldsa` (`ML-DSA-44`, `65`, `87`) | Enforces `context.len <= 255`, length checks, `zeroize` |
+| `mldsa/` | Pure-V FIPS 204 (`ML-DSA-44`, `65`, `87`) with SIMD SHAKE & lazy NTT | Cross-verified against `x.crypto.mldsa`; enforces `context.len <= 255`, `zeroize` |
 | `slhdsa/` | Pure-V FIPS 205 (all 12 variants) + optional OpenSSL FFI | Paired `_d_` / `_notd_` files; zero `-lcrypto` by default |
 | `hpke/` | RFC 9180 `DHKEM(X25519, HKDF-SHA256)` + opt-in `draft-ietf-hpke-pq` | Default `0x0020`; PQ suites gated via `allow_experimental_unaudited: true` |
 | `hybrid/` | Experimental `X25519MLKEM768`, `SecP256r1MLKEM768`, `X448MLKEM1024` & `Ed25519+ML-DSA-65` | Gated behind `allow_experimental_unaudited: true` |

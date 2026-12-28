@@ -4,7 +4,6 @@ import crypto.hkdf
 import crypto.rand
 import crypto.sha256
 import crypto.sha3
-import crypto.x25519
 import vpqc.mlkem
 import vpqc.subtle
 
@@ -93,7 +92,7 @@ fn x25519_public_from_scalar(scalar []u8) ![]u8 {
 	if scalar.len != x25519_key_size {
 		return error('hybrid: invalid X25519 scalar length ${scalar.len}, expected ${x25519_key_size}')
 	}
-	return x25519.x25519(scalar, x25519_base_point)
+	return x25519_scalar_mult(scalar, x25519_base_point)
 }
 
 fn x25519_shared(scalar []u8, peer_pk []u8) ![]u8 {
@@ -106,46 +105,49 @@ fn x25519_shared(scalar []u8, peer_pk []u8) ![]u8 {
 	if subtle.constant_time_is_zero(peer_pk) == 1 {
 		return error('hybrid: X25519 public key is all zeros')
 	}
-	ss := x25519.x25519(scalar, peer_pk)!
-	if subtle.constant_time_is_zero(ss) == 1 {
-		return error('hybrid: X25519 produced an all-zero shared secret')
-	}
-	return ss
+	return x25519_scalar_mult(scalar, peer_pk)
 }
 
+@[direct_array_access]
 fn combine_shared_secrets(ss_mlkem []u8, ss_x25519 []u8, ct_x25519 []u8, pk_x25519 []u8, opts CombinerOpts) ![]u8 {
 	return match opts.mode {
 		.xwing_sha3_256 {
-			mut xwing_in := []u8{cap: ss_mlkem.len + ss_x25519.len + ct_x25519.len + pk_x25519.len +
-				xwing_label.len}
-			xwing_in << ss_mlkem
-			xwing_in << ss_x25519
-			xwing_in << ct_x25519
-			xwing_in << pk_x25519
-			xwing_in << xwing_label
-			defer {
-				subtle.zeroize(mut xwing_in)
+			mut xwing_in := [134]u8{}
+			for i in 0 .. 32 {
+				xwing_in[i] = ss_mlkem[i]
+				xwing_in[32 + i] = ss_x25519[i]
+				xwing_in[64 + i] = ct_x25519[i]
+				xwing_in[96 + i] = pk_x25519[i]
 			}
-			sha3.sum256(xwing_in)
+			for i in 0 .. 6 {
+				xwing_in[128 + i] = xwing_label[i]
+			}
+			res := sha3.sum256(xwing_in[..])
+			unsafe {
+				subtle.wipe_bytes(&xwing_in[0], 134)
+			}
+			res
 		}
 		.sha3_256 {
-			mut ikm := []u8{cap: ss_mlkem.len + ss_x25519.len}
-			ikm << ss_mlkem
-			ikm << ss_x25519
-			defer {
-				subtle.zeroize(mut ikm)
+			mut ikm := [64]u8{}
+			for i in 0 .. 32 {
+				ikm[i] = ss_mlkem[i]
+				ikm[32 + i] = ss_x25519[i]
 			}
-			sha3.sum256(ikm)
+			res := sha3.sum256(ikm[..])
+			subtle.zeroize_fixed64(mut ikm)
+			res
 		}
 		.hkdf_sha256 {
-			mut ikm := []u8{cap: ss_mlkem.len + ss_x25519.len}
-			ikm << ss_mlkem
-			ikm << ss_x25519
-			defer {
-				subtle.zeroize(mut ikm)
+			mut ikm := [64]u8{}
+			for i in 0 .. 32 {
+				ikm[i] = ss_mlkem[i]
+				ikm[32 + i] = ss_x25519[i]
 			}
 			info := if opts.info.len > 0 { opts.info } else { default_hkdf_info }
-			hkdf.key(sha256.new, ikm, opts.salt, info, shared_secret_size)!
+			res := hkdf.key(sha256.new, ikm[..], opts.salt, info, shared_secret_size)!
+			subtle.zeroize_fixed64(mut ikm)
+			res
 		}
 	}
 }
