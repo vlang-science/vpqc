@@ -2,12 +2,12 @@
 
 ## Supported Versions & Audit Status
 
-Security fixes are maintained for the latest `vpqc` minor release (`v0.4.x`) and the `main` branch.
+Security fixes are maintained for the latest `vpqc` minor release (`v0.5.x`) and the `main` branch.
 Users should upgrade immediately when a cryptographic or side-channel advisory is published.
 
 ### Cryptographic Audit & `v1.0.0` Production Readiness Gate
 
-- **Pre-Audit Status:** `vpqc` (`v0.4.0`) has passed internal NIST KAT / OpenSSL `4.1.1` / RFC 9180
+- **Pre-Audit Status:** `vpqc` (`v0.5.0`) has passed internal NIST KAT / OpenSSL `4.1.1` / RFC 9180
   differential verification and `dudect` Welch t-test smoke checks (`subtle`), **but has NOT yet
   undergone an independent external cryptographic & side-channel audit**.
 - **`v1.0.0` Gate:** Promotion to `v1.0.0` and production cryptographic certification are

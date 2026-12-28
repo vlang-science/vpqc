@@ -31,7 +31,7 @@
 
 </div>
 
-> **Pre-Audit Notice & Production Gate (`v0.4.0`):** `vpqc` implements NIST FIPS 203/204/205 and
+> **Pre-Audit Notice & Production Gate (`v0.5.0`):** `vpqc` implements NIST FIPS 203/204/205 and
 > RFC 9180 classical `DHKEM(X25519, HKDF-SHA256)` HPKE verified against KATs / OpenSSL `4.1.1`,
 > but **has not yet completed an independent external cryptographic & side-channel audit**.
 > See [`docs/EXPERT_REVIEW_GATE.md`](docs/EXPERT_REVIEW_GATE.md): **`v1.0.0` production
@@ -39,7 +39,7 @@
 > constructions (PQ-HPKE per `draft-ietf-hpke-pq`, `vpqc.hybrid`, and `vpqc.envelope`) are
 > disabled by default and require explicit `allow_experimental_unaudited: true` opt-in.
 
-`vpqc` (`v0.4.0`) is the Pure-V Post-Quantum Cryptography module for the **Vlang Science**
+`vpqc` (`v0.5.0`) is the Pure-V Post-Quantum Cryptography module for the **Vlang Science**
 ecosystem (`vlang-science/vpqc`). It provides NIST PQC primitives (**FIPS 203**, **FIPS 204**,
 full **12/12 FIPS 205**), **RFC 9180** classical `DHKEM(X25519, HKDF-SHA256)` HPKE, explicitly
 opted-in experimental/draft PQ-HPKE, hybrid KEM/composite signatures, and KEM-DEM envelopes, bounded

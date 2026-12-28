@@ -1,7 +1,7 @@
 # VPQC Independent Expert Review Gate (`v1.0.0` Blocker)
 
 **Module:** `vlang-science/vpqc`  
-**Current Version:** `v0.4.0` (Pre-Audit Beta)  
+**Current Version:** `v0.5.0` (Pre-Audit Beta)  
 **Target Milestone:** `v1.0.0` Production Cryptographic Certification (**BLOCKED**)
 
 ---
