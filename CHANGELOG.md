@@ -7,10 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-28
+
 ### Added
 - Organization standards parity: `CHANGELOG.md`, `CITATION.cff`, `CODE_OF_CONDUCT.md`,
   `Makefile`, `.gitattributes`, `## Installation` in `README.md`, linter configs,
   Dependabot, zizmor, MegaLinter workflow, and `changes` path-filter job in `ci.yml`.
+- `codec/`: DER `SubjectPublicKeyInfo` and PKCS#8 `PrivateKeyInfo` encode/parse for PQC OIDs.
+- `hybrid/`: `SecP256r1MLKEM768` hybrid KEM profile, pure-V `X448`, and `X448+MLKEM1024`
+  hybrid KEM profile.
+- Security & testing: constant-time `ctgrind` taint check in CI, trimmed NIST ACVP ML-KEM-768
+  corpus (`keyGen` + encapsulation), hardened `dudect` Welch timing tests, and expanded
+  ML-KEM/SLH-DSA tamper, params-table, serialization, and property tests.
+
+### Changed
+- Upgraded toolchain to V `0.5.3` master, adopting `crypto.x25519`, `secure_zero`, `@[noalloc]`,
+  and quick property tests.
+- Migrated tooling scripts to V (`.vsh`) and moved third-party notices out of canonical `LICENSE`
+  into `NOTICE`.
+
+### Performance
+- Added pure-V SIMD Keccak/SHA-256 paths, zero-alloc ML-DSA signing/verification paths, and
+  faster X25519 scalar multiplication.
 
 ## [0.4.0] - 2026-12-11
 

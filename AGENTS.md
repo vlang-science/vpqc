@@ -12,7 +12,7 @@ agents working on `vlang-science/vpqc`. Read it alongside
 
 ## 1. Strict Cryptographic Isolation Boundary
 
-`vpqc` (`v.mod`: `name: 'vpqc'`, `version: '0.4.0'`, `dependencies: []`) is the **isolated
+`vpqc` (`v.mod`: `name: 'vpqc'`, `version: '0.5.0'`, `dependencies: []`) is the **isolated
 cryptographic boundary** of the Vlang Science ecosystem (`ADR-001`, `ADR-004`).
 
 - **NEVER** add `vsl`, `vtl`, `vql`, or external VPM dependencies to `v.mod`.
