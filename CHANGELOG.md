@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2027-01-02
+
+### Added
+- `mldsa/stdlib_interop_test.v` & `hpke/stdlib_interop_test.v`: Added automated
+  byte-for-byte cross-interoperability verification against V stdlib
+  `x.crypto.mldsa` (FIPS 204 ML-DSA-44/65/87) and `x.crypto.hpke` (RFC 9180
+  AES-128-GCM and ChaCha20-Poly1305) while preserving `dependencies: []` and
+  `libcrypto_count=0` isolation (#47).
+
+### Chore
+- Updated `vlang/setup-v` CI workflow pin (#45).
+
 ## [0.5.0] - 2026-12-28
 
 ### Added
