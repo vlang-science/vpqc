@@ -9,8 +9,8 @@ authors:
 repository-code: "https://github.com/vlang-science/vpqc"
 url: "https://vlang-science.github.io/vpqc/"
 license: MIT
-version: "0.5.0"
-date-released: "2026-12-28"
+version: "0.5.1"
+date-released: "2027-01-02"
 keywords:
   - vlang
   - post-quantum-cryptography
