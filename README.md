@@ -140,6 +140,20 @@ v -no-parallel -cc gcc -d vpqc_slhdsa_openssl test ./vpqc/slhdsa
 - [Roadmap](ROADMAP.md)
 - [Agent & Contributor Guide](AGENTS.md)
 
+## Relationship with V Stdlib `x.crypto`
+
+V's experimental standard library includes `x.crypto.mldsa` (pure-V FIPS 204),
+`x.crypto.slhdsa` (OpenSSL 3.5+ wrapper), and `x.crypto.hpke` (classical RFC 9180),
+while pure-V FIPS 203 (`x.crypto.mlkem`) is proposed upstream in
+[`vlang/v#39823`](https://github.com/vlang/v/issues/39823).
+
+`vpqc` complements `vlib/x/crypto` as a unified, **100% pure-V (`libcrypto_count=0`)**
+suite covering FIPS 203 ML-KEM + FIPS 204 ML-DSA + all 12/12 pure-V FIPS 205 SLH-DSA
+parameter sets, opt-in hybrid PQ-HPKE / composite signatures, PEM/OID codecs, and
+NIST IR 8547 migration auditing. Cross-interoperability tests in
+`mldsa/stdlib_interop_test.v` and `hpke/stdlib_interop_test.v` continuously verify
+byte-for-byte parity against `vlib/x/crypto`.
+
 ## Community Acknowledgements & Prior Art
 
 `vpqc` is an independent `vlang-science` module (`MIT`) with zero external VPM dependencies,
